@@ -728,6 +728,7 @@ def update_purchase_invoice_api(invoice, method=None, branch=None):
     # Likely called by ASYCUDA
     # OR updating downloaded invoices
     # - Does stock control need updating?
+    # - yes, but doesnt because we need to invoke `finish_stock_movement` to completes stock (needed for asycuda)
     if invoice.custom_updated_status == 1:
         return
 
