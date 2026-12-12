@@ -3660,8 +3660,15 @@ def prepare_item_data(item):
 
     default_price = get_item_price(item, branch.get("company"))
     unit, pkg_unit = get_unit_code(item, branch.get("company"))
-    gen_item_code = item.custom_generated_item_code or generate_item_code(item)
+    # after_insert (saveItem) and on_update (updateItem) both run on a new item with
+    # the same in-memory doc; re-read so the second call doesn't generate a new code.
+    gen_item_code = (
+        item.custom_generated_item_code
+        or frappe.db.get_value("Item", item.name, "custom_generated_item_code")
+        or generate_item_code(item)
+    )
     if not item.custom_generated_item_code:
+        item.custom_generated_item_code = gen_item_code
         frappe.db.set_value(
             "Item", item.name, "custom_generated_item_code", gen_item_code
         )
@@ -3730,7 +3737,7 @@ def sync_customer(doc, method=None):
     customer = doc.as_dict()
 
     if not customer.tax_id or len(customer.tax_id) != 10:
-        frappe.db.commit()
+        # No commit before throwing: it saved customers with an invalid TPIN.
         frappe.throw(
             f"Smart Invoice requires 10 digit TPIN for {frappe.bold(customer.get('customer_name'))}. {frappe.bold(customer.get('tax_id'))} is not valid."
         )
