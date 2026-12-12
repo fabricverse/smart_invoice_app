@@ -654,14 +654,12 @@ def get_industry_tax_type(settings, item_data=None, tax_code=None):
 
 def get_item_class_by_code(code):
     rs = frappe.db.sql(
-        f"""
+        """
         SELECT item_cls_nm
         FROM `tabItem Class`
-        WHERE
-            item_cls_cd = "{code}" OR
-            item_cls_nm = "{code}"
-
+        WHERE item_cls_cd = %(code)s OR item_cls_nm = %(code)s
         """,
+        {"code": code},
         as_dict=1,
     )
 
@@ -1345,6 +1343,22 @@ def get_reconciliation_qty(ledger):
     return flt(qty, 3)
 
 
+def get_ledger_branch(ledger, settings):
+    """(tpin, bhfId) of the branch the stock movement belongs to: the voucher's
+    Smart Invoice branch when it has one, else the company's HQ (000)."""
+    branch_name = None
+    meta = frappe.get_meta(ledger.voucher_type)
+    if meta.has_field("custom_branch"):
+        branch_name = frappe.db.get_value(ledger.voucher_type, ledger.voucher_no, "custom_branch")
+    if branch_name:
+        branch = frappe.db.get_value(
+            "Branch", branch_name, ["custom_tpin", "custom_bhf_id"], as_dict=True
+        )
+        if branch and branch.custom_bhf_id:
+            return branch.custom_tpin or settings.tpin, branch.custom_bhf_id
+    return settings.tpin, "000"
+
+
 def get_item_data(ledger):
     item_doc = frappe.get_cached_doc("Item", ledger.item_code)
     company = frappe.get_cached_doc("Company", ledger.company)
@@ -1397,9 +1411,10 @@ def get_item_data(ledger):
         "totDcAmt": 0.0,
     }
 
+    tpin, bhf_id = get_ledger_branch(ledger, settings)
     stock_item_data = {
-        "tpin": settings.tpin,
-        "bhfId": "000",
+        "tpin": tpin,
+        "bhfId": bhf_id,
         "sarNo": 1,
         "orgSarNo": 0,
         "regTyCd": "M",
@@ -1562,7 +1577,7 @@ def get_tax_logic(ledger, item_doc, company, settings, amt, stock_item_data, ite
         # Company Default Fallback
         tax_code = (settings.item_tax_code or "A").upper()
         if not tax_code:
-            set_defaults_expection()
+            set_defaults_exception()
         code_doc = frappe.get_cached_value(
             "Code", {"cd": tax_code}, ["cd_nm", "user_dfn_cd1"], as_dict=True
         )
@@ -1668,10 +1683,19 @@ def get_tax_logic(ledger, item_doc, company, settings, amt, stock_item_data, ite
     return stock_item_data, item_data
 
 
-def set_defaults_exception():
-    frappe.throw(
-        f"Set <b>Company Defaults</b> in <a href='{settings.get_url()}'>{frappe.bold(settings.company)}<b>'s Smart Invoice Settings</b></a>"
-    )
+def set_defaults_exception(company=None):
+    if not company:
+        try:
+            company = (get_user_branch() or {}).get("company")
+        except Exception:
+            company = None
+    company = company or frappe.defaults.get_user_default("Company")
+    if company:
+        url = frappe.utils.get_url_to_form("Smart Invoice Settings", company)
+        frappe.throw(
+            f"Set <b>Company Defaults</b> in <a href='{url}'>{frappe.bold(company)}<b>'s Smart Invoice Settings</b></a>"
+        )
+    frappe.throw("Set <b>Company Defaults</b> in <b>Smart Invoice Settings</b>")
 
 
 def get_valuation_price(ledger):
@@ -2449,6 +2473,12 @@ def create_item_taxes(company_name):
     )
     ensure_tax_accounts(codes, company.name, abbr)
 
+    tax_codes = {}
+    for tax_code in codes:
+        existing = f"{tax_code.cd_nm} - {abbr}"
+        if frappe.db.exists("Item Tax Template", existing):
+            tax_codes[tax_code.cd] = existing
+
     for tax_code in codes:
         if tax_code.cd not in tax_codes.keys():
             item_tax = frappe.new_doc("Item Tax Template")
@@ -2494,7 +2524,7 @@ def set_item_taxes(invoice, auto_tax=None):
 
     if not default_item_tax:
         create_item_taxes(invoice.company)
-        set_defaults_exception()
+        set_defaults_exception(invoice.company)
 
     for item in invoice.items:
         if item.item_tax_template:
@@ -2583,9 +2613,10 @@ def get_branches_assigned_to_user(name, user=None):
         user = user or "Administrator"
     join = ""
     more_conditions = ""
+    values = {"name": name, "lower_name": (name or "").lower(), "user": user}
 
     if user != "Administrator":
-        more_conditions = f'AND u.user_id = "{user}"AND u.user_id = "{user}"'
+        more_conditions = "AND u.user_id = %(user)s"
         join = "RIGHT JOIN `tabBranch User` as u ON b.name = u.parent"
 
     sql = f"""
@@ -2593,12 +2624,12 @@ def get_branches_assigned_to_user(name, user=None):
         FROM `tabBranch` as b
         {join}
         WHERE
-            (b.name = "{name}" OR
-            LOWER(b.name) = "{name.lower()}")
+            (b.name = %(name)s OR
+            LOWER(b.name) = %(lower_name)s)
             {more_conditions}
     """
 
-    return frappe.db.sql(sql, as_dict=1)
+    return frappe.db.sql(sql, values, as_dict=1)
 
 
 @frappe.whitelist()
@@ -3500,11 +3531,7 @@ def get_items_api(initialize=False):
     api_select_items(data, meta, initialize=True)
 
 
-def get_item_api(item_code):
-    """cant find caller"""
-    data = {"itemCd": item_code}
-    response = api("/api/method/smart_invoice_api.api.select_item", data)
-    # return validate_api_response(response)
+
 
 
 @frappe.whitelist()
@@ -3858,23 +3885,6 @@ def sync_customer(doc, method=None):
     return
 
 
-@frappe.whitelist()
-def get_customer_api(customer):  # incomplete
-    customer = validate_customer(customer)
-    frappe.throw(f"Function is incomplete")
-
-    if not customer:
-        return
-    data = {
-        "tpin": customer.get("custom_tpin"),
-        "bhfId": "000",
-        "custmTpin": customer.tax_id,
-    }
-
-    response = api("/api/method/smart_invoice_api.api.select_customer", data)
-    # return validate_api_response(response)
-
-
 def get_branch_tpin(branch):
     if type(branch) == str:
         branch = frappe.get_cached_doc("Branch", branch)
@@ -3885,38 +3895,6 @@ def get_branch_tpin(branch):
     return tpin
 
 
-@frappe.whitelist()
-def save_customer_api(customer, company=None, branch=None):
-
-    if not customer:
-        return
-
-    custom_bhf_id = branch.custom_bhf_id if branch else "000"
-    tpin = get_branch_tpin(branch)
-
-    users = {d.name: d for d in frappe.get_all("User", fields=["name", "full_name"])}
-    address = customer.address_html
-    contact = frappe.get_cached_doc("Contact", customer.contact_person)
-    mobile_no = customer.mobile_no
-    email = customer.email_id
-
-    data = {
-        "tpin": tpin,
-        "bhfId": custom_bhf_id,
-        "custTpin": customer.tax_id,
-        "custNo": mobile_no,
-        "custNm": customer.customer_name,
-        "email": email,
-        "faxNo": contact.custom_fax_no,
-        "adrs": address,
-        "useYn": "Y",
-        "regrNm": users[customer.owner].full_name,
-        "regrId": customer.owner,
-        "modrNm": users[frappe.session.user].full_name,
-        "modrId": frappe.session.user,
-    }
-    response = api("/api/method/smart_invoice_api.api.save_branche_customer", data)
-    # return validate_api_response(response)
 
 
 from smart_invoice_api.api import save_branche_user as api_save_branche_user

@@ -80,3 +80,15 @@ class TestUATStock(FrappeTestCase):
         self.assertEqual(req["itemList"][0]["qty"], 2)
         master = self.last("/stockMaster/saveStockMaster")
         self.assertEqual(master["stockItemList"][0]["rsdQty"], balance(self.item))
+
+    def test_branch_sale_reports_branch_stock(self):
+        """Branches: a sale at branch 001 reports its stock movement and stock master for branch 001."""
+        stock_entry("Material Receipt", self.item, 5)
+        u.mock_reset()
+        si = u.make_sales_invoice(
+            [(self.item, 1, 116)], update_stock=1, set_warehouse=WAREHOUSE, bhf_id="001"
+        )
+        self.assertTrue(si.custom_receipt_no)
+        self.assertEqual(self.last("/trnsSales/saveSales")["bhfId"], "001")
+        self.assertEqual(self.last("/stock/saveStockItems")["bhfId"], "001")
+        self.assertEqual(self.last("/stockMaster/saveStockMaster")["bhfId"], "001")
