@@ -5,7 +5,6 @@ against the mock VSDC's import fixture only.
 """
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
 
 from smart_invoice_app.tests import utils as u
 
@@ -30,7 +29,7 @@ def fetch_imports():
     return frappe.get_doc("ASYCUDA Verification", names[0]) if names else None
 
 
-class TestUATImports(FrappeTestCase):
+class TestUATImports(u.UATTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -105,9 +104,7 @@ class TestUATImports(FrappeTestCase):
             pr.submit()
         frappe.db.commit()
         item_code = pr.items[0].item_code
-        qty = frappe.db.get_value(
-            "Stock Ledger Entry", {"voucher_no": pr.name, "is_cancelled": 0}, "sum(actual_qty)"
-        )
+        qty = frappe.db.sql("select sum(actual_qty) from `tabStock Ledger Entry` where voucher_no=%s and is_cancelled=0", pr.name)[0][0]
         self.assertEqual(qty, 100, "T04B: the import quantity was not added to stock")
         stock = u.mock_requests("/stock/saveStockItems")
         self.assertTrue(stock, "T04B: receiving the import did not report stock to ZRA")

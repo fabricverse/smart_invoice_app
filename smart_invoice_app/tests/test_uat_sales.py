@@ -5,7 +5,6 @@ Run against the mock VSDC (strict arithmetic checks) or the sandbox:
 """
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
 
 from smart_invoice_app.tests import utils as u
 
@@ -28,7 +27,7 @@ OTHER_CASES = [
 ]
 
 
-class TestUATSales(FrappeTestCase):
+class TestUATSales(u.UATTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -169,9 +168,7 @@ class TestUATSales(FrappeTestCase):
         self.assertEqual(str(request["orgInvcNo"]), str(si.reload().custom_receipt_no))
         self.assertEqual(request["salesSttsCd"], "02")
         self.assertTrue(dn.reload().custom_smart_invoice_id.startswith("DBN"))
-        qty = frappe.db.get_value(
-            "Stock Ledger Entry", {"voucher_no": dn.name, "is_cancelled": 0}, "sum(actual_qty)"
-        )
+        qty = frappe.db.sql("select sum(actual_qty) from `tabStock Ledger Entry` where voucher_no=%s and is_cancelled=0", dn.name)[0][0]
         self.assertEqual(qty, -1, "T10B: stock not adjusted by the debit note")
 
     def test_debit_note_needs_reason(self):

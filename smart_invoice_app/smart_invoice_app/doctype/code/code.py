@@ -83,6 +83,7 @@ class Code(Document):
                         uom_doc.custom_code_cd = self.cd
                         uom_doc.custom_code_class_name = self.cd_cls
                         uom_doc.flags.ignore_mandatory = True
+                        uom_doc.flags.ignore_links = True  # this Code isn't saved yet
                         uom_doc.save(ignore_permissions=True)
                     return mapped_uom[0]["uom_name"]
                 else:
@@ -97,6 +98,7 @@ class Code(Document):
                 if tax_category[0]["custom_cd"] != self.cd:
                     doc = frappe.get_doc("Tax Category", tax_category[0]["title"])
                     doc.custom_cd = self.cd
+                    doc.flags.ignore_links = True
                     doc.save(ignore_permissions=True)
 
                 return tax_category[0]["title"]
@@ -162,6 +164,9 @@ class Code(Document):
 
         item_tax.flags.ignore_permissions = True
         item_tax.flags.ignore_mandatory = True
+        # This runs in the Code's own validate, before the Code row exists, so the link
+        # back to it can't be checked yet (Frappe v16 checks it; v15 let it through).
+        item_tax.flags.ignore_links = True
         item_tax.insert()
 
         title = f"{self.cd_nm} - {abbr}"
@@ -180,6 +185,7 @@ class Code(Document):
         new_doc.custom_code_class_name = self.cd_cls
         new_doc.enabled = 1
 
+        new_doc.flags.ignore_links = True  # the Code it links back to isn't saved yet
         new_doc.insert(ignore_permissions=True, ignore_mandatory=True)
         frappe.db.commit()
         return new_doc
@@ -193,6 +199,7 @@ class Code(Document):
         new_doc.country_name = self.cd_nm
         new_doc.custom_cd = self.cd
 
+        new_doc.flags.ignore_links = True  # the Code it links back to isn't saved yet
         new_doc.insert(ignore_permissions=True, ignore_mandatory=True)
         return new_doc
 
@@ -206,6 +213,7 @@ class Code(Document):
         new_doc.disabled = 0
         new_doc.custom_cd = self.cd
 
+        new_doc.flags.ignore_links = True  # the Code it links back to isn't saved yet
         new_doc.insert(ignore_permissions=True, ignore_mandatory=True)
         return new_doc
 

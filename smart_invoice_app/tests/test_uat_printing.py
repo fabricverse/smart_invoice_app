@@ -3,7 +3,6 @@
 import re
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
 
 from smart_invoice_app.tests import utils as u
 
@@ -13,7 +12,7 @@ def render(doc):
     return re.sub(r"\s+", " ", html)
 
 
-class TestUATPrinting(FrappeTestCase):
+class TestUATPrinting(u.UATTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()

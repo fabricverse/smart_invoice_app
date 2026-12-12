@@ -1,12 +1,11 @@
 """T14A get purchases, T15A save purchases from Smart Invoice, T16A purchases from non-Smart Invoice suppliers."""
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
 
 from smart_invoice_app.tests import utils as u
 
 
-class TestUATPurchases(FrappeTestCase):
+class TestUATPurchases(u.UATTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()

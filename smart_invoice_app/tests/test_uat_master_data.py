@@ -3,12 +3,11 @@
 import random
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
 
 from smart_invoice_app.tests import utils as u
 
 
-class TestUATMasterData(FrappeTestCase):
+class TestUATMasterData(u.UATTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()

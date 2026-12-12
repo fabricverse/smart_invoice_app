@@ -1,6 +1,7 @@
 """Shared helpers for UAT tests. Assumes bootstrap.run() has been applied to the site."""
 
 import json
+import unittest
 
 import frappe
 import requests
@@ -9,6 +10,26 @@ from frappe.utils import nowdate
 from smart_invoice_app.tests.bootstrap import ABBR, COMPANY
 
 CUSTOMER_TPIN = "2000000001"
+
+
+class UATTestCase(unittest.TestCase):
+    """Base for the UAT tests on Frappe v15 and v16.
+
+    FrappeTestCase makes the v16 runner preload ERPNext's own test records, which fail
+    here because this app makes fields such as Supplier TPIN mandatory. These tests
+    build their own data, so a plain TestCase with the site connection is enough.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        frappe.set_user("Administrator")
+        frappe.flags.in_test = True
+
+    @classmethod
+    def tearDownClass(cls):
+        frappe.db.rollback()
+        super().tearDownClass()
 
 
 def settings():

@@ -1,7 +1,6 @@
 """T17A save stock item, T18A save stock master, T05B stock adjustment, T13A stock part of a sale."""
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
 from frappe.utils import nowdate
 
 from smart_invoice_app.tests import utils as u
@@ -31,7 +30,7 @@ def balance(item):
     return frappe.db.get_value("Bin", {"item_code": item, "warehouse": WAREHOUSE}, "actual_qty") or 0
 
 
-class TestUATStock(FrappeTestCase):
+class TestUATStock(u.UATTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()

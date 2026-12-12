@@ -1,13 +1,12 @@
 """Part A package checks that depend on this app: invoice numbering (1 to 3) and the VAT report (9, 14)."""
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
 from frappe.utils import nowdate
 
 from smart_invoice_app.tests import utils as u
 
 
-class TestUATPartA(FrappeTestCase):
+class TestUATPartA(u.UATTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()

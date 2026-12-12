@@ -1,12 +1,11 @@
 """T20A offline transactions and T21A upload of offline transactions."""
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
 
 from smart_invoice_app.tests import utils as u
 
 
-class TestUATOffline(FrappeTestCase):
+class TestUATOffline(u.UATTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()

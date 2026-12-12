@@ -655,7 +655,7 @@ def get_industry_tax_type(settings, item_data=None, tax_code=None):
 def get_item_class_by_code(code):
     rs = frappe.db.sql(
         """
-        SELECT item_cls_nm
+        SELECT name
         FROM `tabItem Class`
         WHERE item_cls_cd = %(code)s OR item_cls_nm = %(code)s
         """,
@@ -677,10 +677,10 @@ def get_item_class_by_code(code):
             }
         ).insert(ignore_permissions=True, ignore_mandatory=True)
 
-        cls = new_class.item_cls_nm
+        cls = new_class.name
 
     if rs:
-        cls = rs[0].item_cls_nm
+        cls = rs[0].name  # Item Class is named by its code; Item links to the name
     return cls
 
 

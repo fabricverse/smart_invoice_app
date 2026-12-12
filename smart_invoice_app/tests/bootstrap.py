@@ -21,7 +21,7 @@ def complete_setup_wizard():
 
     setup_complete({
         "language": "English", "country": "Zambia", "timezone": "Africa/Lusaka", "currency": "ZMW",
-        "full_name": "Test Admin", "email": "admin@example.com", "password": "admin",
+        "full_name": "Test Admin", "email": "uat-admin@example.com", "password": "admin",
         "company_name": COMPANY, "company_abbr": ABBR, "chart_of_accounts": "Standard",
         "fy_start_date": "2026-01-01", "fy_end_date": "2026-12-31", "setup_demo": 0,
     })
