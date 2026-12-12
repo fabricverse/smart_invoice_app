@@ -3109,7 +3109,7 @@ def sync_success_msg(doc=None):
     sync_notification(doc, "Synchronised with Smart Invoice", "green")
 
 
-from erpnext.stock.stock_ledger import get_stock_balance
+from erpnext.stock.utils import get_stock_balance
 
 
 def get_stock_master_data(stock_item_data, ledger):
