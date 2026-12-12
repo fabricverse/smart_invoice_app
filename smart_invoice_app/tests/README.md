@@ -30,3 +30,21 @@ bench --site uat.localhost run-tests --module smart_invoice_app.tests.test_uat_s
 ```
 
 Use a throwaway site: the tests create companies, items, invoices and stock.
+
+## Browser tests (Playwright)
+
+`browser/uat_browser.test.js` drives ERPNext desk the way a UAT tester does: branch picker,
+a sale submitted from the form and its print preview (T13A, T11B), a credit note from the
+invoice's Create menu (T09B), an offline sale that prints as pending and is sent once the
+VSDC is back (T20A, T21A), and the mandatory ZRA fields on Item (T01B).
+
+Needs the site above served over HTTP (`bench serve` or `bench start`) with a background
+worker running, `allow_tests` set, and Node with the `playwright` package:
+
+```bash
+BASE_URL=http://localhost:8000 UAT_USER=Administrator UAT_PASSWORD=admin \
+  SHOTS=./uat-screenshots node --test smart_invoice_app/tests/browser/uat_browser.test.js
+```
+
+Each step saves a screenshot to `$SHOTS`. The helper endpoints in `browser_fixtures.py`
+refuse to run unless the site has `allow_tests`.
