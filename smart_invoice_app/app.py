@@ -1214,7 +1214,8 @@ def calculate_item_taxes(invoice, data, items, country_code=None):
                         "vatCatCd": tax_code.upper() or "B",
                     }
                 )
-            elif tax_code == "Tot":
+            elif tax_code.capitalize() == "Tot":
+                tax_code = tax_code.capitalize() # TODO: temp bug fix
                 if invoice.doctype == "Sales Invoice":
                     item_taxes.update(
                         {"taxCatCd": tax_code.upper(), "taxblAmt": amt, "taxAmt": 0}
