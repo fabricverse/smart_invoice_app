@@ -734,6 +734,7 @@ def update_purchase_invoice_api(invoice, method=None, branch=None):
     # Likely called by ASYCUDA
     # OR updating downloaded invoices
     # - Does stock control need updating?
+    # - yes, but doesnt because we need to invoke `finish_stock_movement` to completes stock (needed for asycuda)
     if invoice.custom_updated_status == 1:
         return
 
@@ -1241,7 +1242,8 @@ def calculate_item_taxes(invoice, data, items, country_code=None):
                         "vatCatCd": tax_code.upper() or "B",
                     }
                 )
-            elif tax_code == "Tot":
+            elif tax_code.capitalize() == "Tot":
+                tax_code = tax_code.capitalize() # TODO: temp bug fix
                 if invoice.doctype == "Sales Invoice":
                     item_taxes.update(
                         {"taxCatCd": tax_code.upper(), "taxblAmt": amt, "taxAmt": 0}
