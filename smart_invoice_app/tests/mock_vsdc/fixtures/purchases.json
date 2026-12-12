@@ -1,0 +1,42 @@
+{
+ "saleList": [
+  {
+   "spplrTpin": "2000000000",
+   "spplrNm": "MOCK SUPPLIER LTD",
+   "spplrBhfId": "000",
+   "spplrInvcNo": 101,
+   "rcptTyCd": "S",
+   "pmtTyCd": "01",
+   "cfmDt": "2026-12-01 10:15:00",
+   "salesDt": "20261201",
+   "stockRlsDt": "2026-12-01 10:15:00",
+   "totItemCnt": 1,
+   "totTaxblAmt": 862.069,
+   "totTaxAmt": 137.931,
+   "totAmt": 1000,
+   "remark": null,
+   "itemList": [
+    {
+     "itemSeq": 1,
+     "itemCd": "ZM2BAU0000001",
+     "itemClsCd": "50102518",
+     "itemNm": "Mock Bread Flour",
+     "bcd": null,
+     "pkgUnitCd": "BA",
+     "pkg": 10,
+     "qtyUnitCd": "U",
+     "qty": 10,
+     "prc": 100,
+     "splyAmt": 1000,
+     "dcRt": 0,
+     "dcAmt": 0,
+     "taxTyCd": "A",
+     "vatCatCd": "A",
+     "vatTaxblAmt": 862.069,
+     "vatAmt": 137.931,
+     "totAmt": 1000
+    }
+   ]
+  }
+ ]
+}

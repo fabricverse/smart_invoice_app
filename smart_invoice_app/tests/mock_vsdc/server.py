@@ -1,0 +1,206 @@
+"""Mock ZRA Smart Invoice VSDC for automated tests.
+
+Stdlib only, so it runs anywhere:
+    python -m smart_invoice_app.tests.mock_vsdc.server --port 8090
+
+It answers every VSDC endpoint the apps call. Restricted flows (ASYCUDA imports,
+LPO, purchases pulled from ZRA) are served from fixtures so tests never need ZRA
+to load data. saveSales applies the arithmetic checks below and answers 910 when
+an invoice is internally inconsistent, so tax bugs fail loudly.
+
+Control endpoints (GET):
+    /__mock/requests        every request received, as JSON
+    /__mock/reset           clear recorded requests and counters
+    /__mock/mode?set=X      X = normal | down (every call answers 503)
+"""
+
+import argparse
+import json
+import threading
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+FIXTURES = Path(__file__).parent / "fixtures"
+TOLERANCE = 0.01  # ZMW. TODO confirm ZRA's rounding tolerance against the sandbox.
+
+VAT_CODES = ["A", "B", "C1", "C2", "C3", "D", "E", "RVAT"]
+HEADER_CODES = ["A", "B", "C1", "C2", "C3", "D", "Rvat", "E", "F", "Ipl1", "Ipl2", "Tl", "Ecm", "Exeeg", "Tot"]
+
+STATE = {"requests": [], "mode": "normal", "rcpt_no": 0, "lock": threading.Lock()}
+
+
+def now():
+    return datetime.now().strftime("%Y%m%d%H%M%S")
+
+
+def ok(data=None, msg="It is succeeded"):
+    return {"resultCd": "000", "resultMsg": msg, "resultDt": now(), "data": data}
+
+
+def fail(code, msg):
+    return {"resultCd": code, "resultMsg": msg, "resultDt": now(), "data": None}
+
+
+def fixture(name):
+    return json.loads((FIXTURES / f"{name}.json").read_text())
+
+
+def require(body, *fields):
+    missing = [f for f in fields if body.get(f) in (None, "")]
+    if missing:
+        return fail("910", f"Request parameter error: missing {', '.join(missing)}")
+    return None
+
+
+def close(a, b):
+    return abs(float(a or 0) - float(b or 0)) <= TOLERANCE
+
+
+def validate_sales(body):
+    """Checks that hold for any valid invoice, whatever the tax code.
+
+    Returns a list of problems. Each one names the field so a failing test says why.
+    """
+    problems = []
+    items = body.get("itemList") or []
+    if body.get("totItemCnt") != len(items):
+        problems.append(f"totItemCnt {body.get('totItemCnt')} != {len(items)} items")
+    if not items:
+        problems.append("itemList is empty")
+
+    sum_tot = sum(float(i.get("totAmt") or 0) for i in items)
+    if not close(body.get("totAmt"), sum_tot):
+        problems.append(f"totAmt {body.get('totAmt')} != sum of item totAmt {round(sum_tot, 4)}")
+
+    for idx, i in enumerate(items, start=1):
+        cats = [i.get("vatCatCd"), i.get("taxCatCd"), i.get("iplCatCd"), i.get("tlCatCd"), i.get("exciseTxCatCd")]
+        if not any(cats):
+            problems.append(f"item {idx} ({i.get('itemCd')}) has no tax category code")
+        if i.get("prc") is not None and i.get("qty") is not None:
+            if not close(float(i["prc"]) * float(i["qty"]), i.get("splyAmt")):
+                problems.append(f"item {idx} splyAmt {i.get('splyAmt')} != prc x qty")
+        if not close(float(i.get("splyAmt") or 0) - float(i.get("dcAmt") or 0), i.get("totAmt")):
+            problems.append(f"item {idx} totAmt {i.get('totAmt')} != splyAmt - dcAmt")
+
+    # Per VAT category: header taxable and tax amounts equal the sum over items.
+    for code in VAT_CODES:
+        key = code.title() if code == "RVAT" else code
+        rows = [i for i in items if (i.get("vatCatCd") or "").upper() == code]
+        taxbl = sum(float(i.get("vatTaxblAmt") or 0) for i in rows)
+        tax = sum(float(i.get("vatAmt") or 0) for i in rows)
+        if not close(body.get(f"taxblAmt{key}"), taxbl):
+            problems.append(f"taxblAmt{key} {body.get(f'taxblAmt{key}')} != items {round(taxbl, 4)}")
+        if not close(body.get(f"taxAmt{key}"), tax):
+            problems.append(f"taxAmt{key} {body.get(f'taxAmt{key}')} != items {round(tax, 4)}")
+
+    if body.get("rcptTyCd") == "R" and not body.get("orgInvcNo"):
+        problems.append("credit note without orgInvcNo")
+    if body.get("rcptTyCd") == "R" and not body.get("rfdRsnCd"):
+        problems.append("credit note without rfdRsnCd")
+    return problems
+
+
+def save_sales(body):
+    if err := require(body, "tpin", "bhfId", "cisInvcNo", "salesDt", "rcptTyCd"):
+        return err
+    problems = validate_sales(body)
+    if problems:
+        return fail("910", "; ".join(problems))
+    with STATE["lock"]:
+        STATE["rcpt_no"] += 1
+        no = STATE["rcpt_no"]
+    sdc = "SDC0010000001"
+    return ok({
+        "rcptNo": no,
+        "intrlData": f"MOCKINTERNALDATA{no:06d}",
+        "rcptSign": f"MOCKSIGN{no:010d}",
+        "vsdcRcptPbctDate": now(),
+        "sdcId": sdc,
+        "mrcNo": "MOCKMRC001",
+        "qrCodeUrl": f"https://sandboxportal.zra.org.zm/common/link/ebm/receipt/indexEbmReceiptData?Data={body['tpin']}{body['bhfId']}{no}",
+    })
+
+
+def simple_ok(*fields):
+    def handler(body):
+        if err := require(body, *fields):
+            return err
+        return ok()
+    return handler
+
+
+ROUTES = {
+    "/initializer/selectInitInfo": lambda b: require(b, "tpin", "bhfId", "dvcSrlNo") or ok(fixture("init_info")),
+    "/code/selectCodes": lambda b: require(b, "tpin", "bhfId") or ok(fixture("codes")),
+    "/itemClass/selectItemsClass": lambda b: require(b, "tpin", "bhfId") or ok(fixture("item_classes")),
+    "/branches/selectBranches": lambda b: require(b, "tpin", "bhfId") or ok(fixture("branches")),
+    "/branches/saveBrancheCustomers": simple_ok("tpin", "bhfId", "custTpin", "custNm"),
+    "/branches/saveBrancheUser": simple_ok("tpin", "bhfId", "userId", "userNm"),
+    "/items/saveItem": simple_ok("tpin", "bhfId", "itemCd", "itemClsCd", "itemNm", "taxTyCd"),
+    "/items/updateItem": simple_ok("tpin", "bhfId", "itemCd"),
+    "/items/selectItems": lambda b: require(b, "tpin", "bhfId") or ok({"itemList": []}),
+    "/items/saveItemComposition": simple_ok("tpin", "bhfId", "itemCd"),
+    "/trnsSales/saveSales": save_sales,
+    "/trnsPurchase/savePurchase": simple_ok("tpin", "bhfId", "spplrTpin", "spplrInvcNo"),
+    "/trnsPurchase/selectTrnsPurchaseSales": lambda b: require(b, "tpin", "bhfId") or ok(fixture("purchases")),
+    "/imports/selectImportItems": lambda b: require(b, "tpin", "bhfId") or ok(fixture("import_items")),
+    "/imports/updateImportItems": simple_ok("tpin", "bhfId", "taskCd"),
+    "/stock/saveStockItems": simple_ok("tpin", "bhfId", "sarTyCd"),
+    "/stockMaster/saveStockMaster": simple_ok("tpin", "bhfId"),
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send_json(self, status, payload):
+        raw = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        if url.path == "/__mock/requests":
+            return self.send_json(200, STATE["requests"])
+        if url.path == "/__mock/reset":
+            STATE["requests"].clear()
+            STATE["rcpt_no"] = 0
+            return self.send_json(200, {"ok": True})
+        if url.path == "/__mock/mode":
+            STATE["mode"] = parse_qs(url.query).get("set", ["normal"])[0]
+            return self.send_json(200, {"mode": STATE["mode"]})
+        if STATE["mode"] == "down":
+            return self.send_json(503, {"error": "mock VSDC is down"})
+        # verify_connection() does a GET on the base URL and wants a 200.
+        return self.send_json(200, {"status": "mock VSDC up"})
+
+    def do_POST(self):
+        if STATE["mode"] == "down":
+            return self.send_json(503, {"error": "mock VSDC is down"})
+        path = urlparse(self.path).path
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            return self.send_json(200, fail("911", "Request body is not valid JSON"))
+        route = ROUTES.get(path)
+        response = route(body) if route else fail("912", f"Unknown endpoint {path}")
+        STATE["requests"].append({"endpoint": path, "request": body, "response": response})
+        self.send_json(200, response)
+
+
+def serve(port=8090, host="0.0.0.0"):
+    server = ThreadingHTTPServer((host, port), Handler)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=8090)
+    serve(parser.parse_args().port)

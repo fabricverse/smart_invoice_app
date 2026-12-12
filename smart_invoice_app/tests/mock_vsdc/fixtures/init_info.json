@@ -1,0 +1,27 @@
+{
+ "info": {
+  "tpin": "1000000000",
+  "taxprNm": "MOCK TAXPAYER LTD",
+  "bsnsActv": null,
+  "bhfId": "000",
+  "bhfNm": "Headquarter",
+  "bhfOpenDt": "20240101",
+  "prvncNm": "LUSAKA PROVINCE",
+  "dstrtNm": "Lusaka",
+  "sctrNm": "Lusaka",
+  "locDesc": null,
+  "hqYn": "Y",
+  "mgrNm": "Test Manager",
+  "mgrTelNo": "0970000000",
+  "mgrEmail": "hq@example.com",
+  "sdcId": "SDC0010000001",
+  "mrcNo": "MOCKMRC001",
+  "lastSaleInvcNo": 0,
+  "lastPchsInvcNo": 0,
+  "lastSaleRcptNo": 0,
+  "lastInvcNo": 0,
+  "lastTrainInvcNo": 0,
+  "lastProfrmInvcNo": 0,
+  "lastCopyInvcNo": 0
+ }
+}

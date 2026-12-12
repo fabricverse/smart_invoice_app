@@ -1,0 +1,26 @@
+{
+ "itemList": [
+  {
+   "taskCd": "2239078",
+   "dclDe": "20261201",
+   "itemSeq": 1,
+   "dclNo": "C3460-2026-ZMLU",
+   "hsCd": "1006300000",
+   "itemNm": "Mock Imported Rice",
+   "imptItemsttsCd": "2",
+   "orgnNatCd": "TZ",
+   "exptNatCd": "TZ",
+   "pkg": 100,
+   "pkgUnitCd": "BA",
+   "qty": 100,
+   "qtyUnitCd": "KG",
+   "totWt": 100,
+   "netWt": 100,
+   "spplrNm": "MOCK EXPORTER TZ",
+   "agntNm": "MOCK CLEARING AGENT",
+   "invcFcurAmt": 500,
+   "invcFcurCd": "USD",
+   "invcFcurExcrt": 25.5
+  }
+ ]
+}

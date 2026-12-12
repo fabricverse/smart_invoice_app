@@ -21,9 +21,8 @@ class Code(Document):
             return
 
         if not company_name:
-            # get from user session
-            company_branch = get_selected_branch()
-            company_name = company_branch.get("company")
+            # from the sync request on a fresh site, else the user's session branch
+            company_name = self.flags.company or get_selected_branch().get("company")
 
         map_entry = self.find_mapping_entry(company_name)
 

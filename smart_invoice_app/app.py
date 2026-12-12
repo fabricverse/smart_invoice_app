@@ -2957,13 +2957,14 @@ def after_sync_process(request_doc, method=None):
                     request_doc.function == "get_codes"
                     and request_doc.status == "Success"
                 ):
+                    # Store codes first: branch loading needs the branch status codes.
+                    finish_updating_codes(request_doc)
+
                     update_branches(
                         request_doc.company,
                         initialize=True,
                         doctype="Smart Invoice Settings",
                     )
-
-                    finish_updating_codes(request_doc)
 
                     return
                 elif (
@@ -4300,7 +4301,11 @@ def finish_updating_codes(request_doc):
                         "user_dfn_cd1": api_user_val,
                         "mapped_doctype": mapped_doctype or "",
                     }
-                ).insert(ignore_permissions=True)
+                )
+                # On a fresh site no branch is selected yet, so mapping needs the
+                # company from the sync request rather than the user's session branch.
+                new_code.flags.company = request_doc.company
+                new_code.insert(ignore_permissions=True)
                 existing_codes[new_code.name] = new_code
             else:
                 update_code_optimized(

@@ -1,0 +1,650 @@
+{
+ "clsList": [
+  {
+   "cdCls": "04",
+   "cdClsNm": "Taxation Type",
+   "cdClsDesc": null,
+   "useYn": "Y",
+   "userDfnNm1": "Rate",
+   "dtlList": [
+    {
+     "cd": "A",
+     "cdNm": "Standard Rated(16%)",
+     "cdDesc": "Standard Rated(16%)",
+     "useYn": "Y",
+     "srtOrd": 1,
+     "userDfnCd1": "16",
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "B",
+     "cdNm": "Minimum Taxable Value (MTV-16%)",
+     "cdDesc": "Minimum Taxable Value (MTV-16%)",
+     "useYn": "Y",
+     "srtOrd": 2,
+     "userDfnCd1": "16",
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "C1",
+     "cdNm": "Exports(0%)",
+     "cdDesc": "Exports(0%)",
+     "useYn": "Y",
+     "srtOrd": 3,
+     "userDfnCd1": "0",
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "C2",
+     "cdNm": "Zero-rating LPO",
+     "cdDesc": "Zero-rating LPO",
+     "useYn": "Y",
+     "srtOrd": 4,
+     "userDfnCd1": "0",
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "C3",
+     "cdNm": "Zero-rated by nature",
+     "cdDesc": "Zero-rated by nature",
+     "useYn": "Y",
+     "srtOrd": 5,
+     "userDfnCd1": "0",
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "D",
+     "cdNm": "Exempt",
+     "cdDesc": "Exempt",
+     "useYn": "Y",
+     "srtOrd": 6,
+     "userDfnCd1": "0",
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "E",
+     "cdNm": "Disbursement",
+     "cdDesc": "Disbursement",
+     "useYn": "Y",
+     "srtOrd": 7,
+     "userDfnCd1": "0",
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "RVAT",
+     "cdNm": "Reverse VAT",
+     "cdDesc": "Reverse VAT",
+     "useYn": "Y",
+     "srtOrd": 8,
+     "userDfnCd1": "16",
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "TOT",
+     "cdNm": "TOT",
+     "cdDesc": "TOT",
+     "useYn": "Y",
+     "srtOrd": 9,
+     "userDfnCd1": "4",
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    }
+   ]
+  },
+  {
+   "cdCls": "60",
+   "cdClsNm": "Excise duties",
+   "cdClsDesc": null,
+   "useYn": "Y",
+   "userDfnNm1": "Rate",
+   "dtlList": [
+    {
+     "cd": "ECM",
+     "cdNm": "Excise on Coal",
+     "cdDesc": "Excise on Coal",
+     "useYn": "Y",
+     "srtOrd": 1,
+     "userDfnCd1": "5",
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "EXEEG",
+     "cdNm": "Excise Electricity",
+     "cdDesc": "Excise Electricity",
+     "useYn": "Y",
+     "srtOrd": 2,
+     "userDfnCd1": "3",
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    }
+   ]
+  },
+  {
+   "cdCls": "61",
+   "cdClsNm": "Insurance Premium Levy[IPL]",
+   "cdClsDesc": null,
+   "useYn": "Y",
+   "userDfnNm1": "Rate",
+   "dtlList": [
+    {
+     "cd": "IPL1",
+     "cdNm": "Insurance Premium Levy",
+     "cdDesc": "Insurance Premium Levy",
+     "useYn": "Y",
+     "srtOrd": 1,
+     "userDfnCd1": "5",
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "IPL2",
+     "cdNm": "Re-insurance",
+     "cdDesc": "Re-insurance",
+     "useYn": "Y",
+     "srtOrd": 2,
+     "userDfnCd1": "0",
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    }
+   ]
+  },
+  {
+   "cdCls": "62",
+   "cdClsNm": "Tourism levy",
+   "cdClsDesc": null,
+   "useYn": "Y",
+   "userDfnNm1": "Rate",
+   "dtlList": [
+    {
+     "cd": "TL",
+     "cdNm": "Tourism Levy",
+     "cdDesc": "Tourism Levy",
+     "useYn": "Y",
+     "srtOrd": 1,
+     "userDfnCd1": "1.5",
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "F",
+     "cdNm": "Service Charge",
+     "cdDesc": "Service Charge",
+     "useYn": "Y",
+     "srtOrd": 2,
+     "userDfnCd1": "10",
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    }
+   ]
+  },
+  {
+   "cdCls": "09",
+   "cdClsNm": "Branch Status",
+   "cdClsDesc": null,
+   "useYn": "Y",
+   "userDfnNm1": null,
+   "dtlList": [
+    {
+     "cd": "01",
+     "cdNm": "Open",
+     "cdDesc": "Open",
+     "useYn": "Y",
+     "srtOrd": 1,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "02",
+     "cdNm": "Closed",
+     "cdDesc": "Closed",
+     "useYn": "Y",
+     "srtOrd": 2,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    }
+   ]
+  },
+  {
+   "cdCls": "07",
+   "cdClsNm": "Payment Type",
+   "cdClsDesc": null,
+   "useYn": "Y",
+   "userDfnNm1": null,
+   "dtlList": [
+    {
+     "cd": "01",
+     "cdNm": "CASH",
+     "cdDesc": "CASH",
+     "useYn": "Y",
+     "srtOrd": 1,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "02",
+     "cdNm": "CREDIT",
+     "cdDesc": "CREDIT",
+     "useYn": "Y",
+     "srtOrd": 2,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "03",
+     "cdNm": "CASH/CREDIT",
+     "cdDesc": "CASH/CREDIT",
+     "useYn": "Y",
+     "srtOrd": 3,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "04",
+     "cdNm": "BANK CHECK",
+     "cdDesc": "BANK CHECK",
+     "useYn": "Y",
+     "srtOrd": 4,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "05",
+     "cdNm": "DEBIT&CREDIT CARD",
+     "cdDesc": "DEBIT&CREDIT CARD",
+     "useYn": "Y",
+     "srtOrd": 5,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "06",
+     "cdNm": "MOBILE MONEY",
+     "cdDesc": "MOBILE MONEY",
+     "useYn": "Y",
+     "srtOrd": 6,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "07",
+     "cdNm": "OTHER",
+     "cdDesc": "OTHER",
+     "useYn": "Y",
+     "srtOrd": 7,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    }
+   ]
+  },
+  {
+   "cdCls": "10",
+   "cdClsNm": "Quantity Unit",
+   "cdClsDesc": null,
+   "useYn": "Y",
+   "userDfnNm1": null,
+   "dtlList": [
+    {
+     "cd": "U",
+     "cdNm": "Pieces/item [Number]",
+     "cdDesc": "Pieces/item [Number]",
+     "useYn": "Y",
+     "srtOrd": 1,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "KG",
+     "cdNm": "Kilogram",
+     "cdDesc": "Kilogram",
+     "useYn": "Y",
+     "srtOrd": 2,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "EA",
+     "cdNm": "Each",
+     "cdDesc": "Each",
+     "useYn": "Y",
+     "srtOrd": 3,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    }
+   ]
+  },
+  {
+   "cdCls": "17",
+   "cdClsNm": "Packing Unit",
+   "cdClsDesc": null,
+   "useYn": "Y",
+   "userDfnNm1": null,
+   "dtlList": [
+    {
+     "cd": "NT",
+     "cdNm": "Net",
+     "cdDesc": "Net",
+     "useYn": "Y",
+     "srtOrd": 1,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "BA",
+     "cdNm": "Barrel",
+     "cdDesc": "Barrel",
+     "useYn": "Y",
+     "srtOrd": 2,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "BX",
+     "cdNm": "Box",
+     "cdDesc": "Box",
+     "useYn": "Y",
+     "srtOrd": 3,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    }
+   ]
+  },
+  {
+   "cdCls": "24",
+   "cdClsNm": "Item Type",
+   "cdClsDesc": null,
+   "useYn": "Y",
+   "userDfnNm1": null,
+   "dtlList": [
+    {
+     "cd": "1",
+     "cdNm": "Raw Material",
+     "cdDesc": "Raw Material",
+     "useYn": "Y",
+     "srtOrd": 1,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "2",
+     "cdNm": "Finished Product",
+     "cdDesc": "Finished Product",
+     "useYn": "Y",
+     "srtOrd": 2,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "3",
+     "cdNm": "Service",
+     "cdDesc": "Service",
+     "useYn": "Y",
+     "srtOrd": 3,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    }
+   ]
+  },
+  {
+   "cdCls": "32",
+   "cdClsNm": "Credit Note Reason",
+   "cdClsDesc": null,
+   "useYn": "Y",
+   "userDfnNm1": null,
+   "dtlList": [
+    {
+     "cd": "01",
+     "cdNm": "Wrong quantity invoiced",
+     "cdDesc": "Wrong quantity invoiced",
+     "useYn": "Y",
+     "srtOrd": 1,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "02",
+     "cdNm": "Wrong invoice amount",
+     "cdDesc": "Wrong invoice amount",
+     "useYn": "Y",
+     "srtOrd": 2,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "03",
+     "cdNm": "Omitted item",
+     "cdDesc": "Omitted item",
+     "useYn": "Y",
+     "srtOrd": 3,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "04",
+     "cdNm": "Wrong item invoiced",
+     "cdDesc": "Wrong item invoiced",
+     "useYn": "Y",
+     "srtOrd": 4,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "05",
+     "cdNm": "Returned goods",
+     "cdDesc": "Returned goods",
+     "useYn": "Y",
+     "srtOrd": 5,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "06",
+     "cdNm": "Other",
+     "cdDesc": "Other",
+     "useYn": "Y",
+     "srtOrd": 6,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    }
+   ]
+  },
+  {
+   "cdCls": "67",
+   "cdClsNm": "Reason for Debit note",
+   "cdClsDesc": null,
+   "useYn": "Y",
+   "userDfnNm1": null,
+   "dtlList": [
+    {
+     "cd": "01",
+     "cdNm": "Wrong quantity invoiced",
+     "cdDesc": "Wrong quantity invoiced",
+     "useYn": "Y",
+     "srtOrd": 1,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "02",
+     "cdNm": "Wrong invoice amount",
+     "cdDesc": "Wrong invoice amount",
+     "useYn": "Y",
+     "srtOrd": 2,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "03",
+     "cdNm": "Omitted item",
+     "cdDesc": "Omitted item",
+     "useYn": "Y",
+     "srtOrd": 3,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "04",
+     "cdNm": "Other",
+     "cdDesc": "Other",
+     "useYn": "Y",
+     "srtOrd": 4,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    }
+   ]
+  },
+  {
+   "cdCls": "35",
+   "cdClsNm": "Reason of Inventory Adjustment",
+   "cdClsDesc": null,
+   "useYn": "Y",
+   "userDfnNm1": null,
+   "dtlList": [
+    {
+     "cd": "01",
+     "cdNm": "Lost",
+     "cdDesc": "Lost",
+     "useYn": "Y",
+     "srtOrd": 1,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "02",
+     "cdNm": "Damaged",
+     "cdDesc": "Damaged",
+     "useYn": "Y",
+     "srtOrd": 2,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "03",
+     "cdNm": "Expired",
+     "cdDesc": "Expired",
+     "useYn": "Y",
+     "srtOrd": 3,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "04",
+     "cdNm": "Other",
+     "cdDesc": "Other",
+     "useYn": "Y",
+     "srtOrd": 4,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    }
+   ]
+  },
+  {
+   "cdCls": "05",
+   "cdClsNm": "Country",
+   "cdClsDesc": null,
+   "useYn": "Y",
+   "userDfnNm1": null,
+   "dtlList": [
+    {
+     "cd": "ZM",
+     "cdNm": "ZAMBIA",
+     "cdDesc": "ZAMBIA",
+     "useYn": "Y",
+     "srtOrd": 1,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "ZA",
+     "cdNm": "SOUTH AFRICA",
+     "cdDesc": "SOUTH AFRICA",
+     "useYn": "Y",
+     "srtOrd": 2,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "CD",
+     "cdNm": "CONGO, DEMOCRATIC REPUBLIC",
+     "cdDesc": "CONGO, DEMOCRATIC REPUBLIC",
+     "useYn": "Y",
+     "srtOrd": 3,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    }
+   ]
+  },
+  {
+   "cdCls": "33",
+   "cdClsNm": "Currency",
+   "cdClsDesc": null,
+   "useYn": "Y",
+   "userDfnNm1": null,
+   "dtlList": [
+    {
+     "cd": "ZMW",
+     "cdNm": "Zambian Kwacha",
+     "cdDesc": "Zambian Kwacha",
+     "useYn": "Y",
+     "srtOrd": 1,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    },
+    {
+     "cd": "USD",
+     "cdNm": "US Dollar",
+     "cdDesc": "US Dollar",
+     "useYn": "Y",
+     "srtOrd": 2,
+     "userDfnCd1": null,
+     "userDfnCd2": null,
+     "userDfnCd3": null
+    }
+   ]
+  }
+ ]
+}
