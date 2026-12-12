@@ -755,8 +755,7 @@ from smart_invoice_api.api import save_purchase as api_save_purchase
 
 @frappe.whitelist()
 def save_purchase_invoice_api(invoice, method=None, branch=None):
-
-    verify_connection(invoice.company)
+    online = verify_connection(invoice.company)
 
     if frappe.flags.dont_sync == 1 or invoice.custom_asycuda == 1:
         frappe.flags.dont_sync = 0
@@ -779,6 +778,8 @@ def save_purchase_invoice_api(invoice, method=None, branch=None):
     }
     api_save_purchase(invoice_data, meta)
 
+    if not online:
+        offline_notice()
     start_sync_msg(meta)
     return True
 
@@ -3272,7 +3273,9 @@ def update_item_api(item, method=None, branch=None):
 
 
 def verify_connection(company_name):
-    """Quickly checks if the VSDC service is actively running and responsive without using a standard request"""
+    """Returns True when the VSDC answers. Never blocks a transaction: when the VSDC
+    is unreachable the document is still saved and its Sync Request waits in
+    "Connection Error" until smart_invoice_api.sync.sync_failed_requests sends it."""
 
     settings = get_settings(company_name)
     base_url = settings.base_url
@@ -3281,26 +3284,39 @@ def verify_connection(company_name):
         frappe.throw(_(f"Check Smart Invoice Settings for {frappe.bold(company_name)}"))
 
     try:
-        # Test if the endpoint is actually alive (Simulating the curl behavior)
-        # We use a short timeout (e.g., 3 seconds) so the UI doesn't hang if it's completely down.
         response = requests.get(base_url, timeout=3)
-
-        # If the server responds with a 200 OK (even if it's the sandbox HTML page), it is ONLINE
-        if response.status_code == 200:
+        if response.status_code < 500:
             return True
-
     except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
-        # Catch service downs, wrong IPs, ports being closed, or firewall blockages
         pass
     except Exception as e:
         frappe.log_error(f"Unexpected error checking VSDC connection: {str(e)}")
 
-    # 3. If it didn't return True, it's offline.
-    # Throw the exception to halt 'on_submit'
-    frappe.throw(
+    return False
+
+
+def enforce_inclusive_taxes(doc, method=None):
+    """Smart Invoice amounts are worked out as tax inclusive (taxable = amount / (1 + rate)).
+    The desk client script ticks "included in print rate"; do the same on the server so
+    invoices made by API, data import or POS match what is sent to ZRA."""
+    if get_region(doc.company) != "Zambia":
+        return
+    changed = False
+    for tax in doc.get("taxes") or []:
+        if tax.charge_type == "On Net Total" and not tax.included_in_print_rate:
+            tax.included_in_print_rate = 1
+            changed = True
+    if changed:
+        doc.calculate_taxes_and_totals()
+
+
+def offline_notice():
+    frappe.msgprint(
         _(
-            "VSDC is offline. Try again shortly, or contact support if this keeps happening"
-        )
+            "Smart Invoice is offline. The transaction is saved and will be sent to ZRA automatically once the connection is back."
+        ),
+        title=_("Smart Invoice Offline"),
+        indicator="orange",
     )
 
 
@@ -3309,7 +3325,8 @@ from smart_invoice_api.api import save_sales as api_save_sales
 
 @frappe.whitelist()
 def save_invoice_api(invoice, method=None, branch=None):
-    verify_connection(invoice.company)
+    if not verify_connection(invoice.company):
+        offline_notice()
 
     invoice_data = get_invoice_data(invoice, branch=branch)
     meta = {
