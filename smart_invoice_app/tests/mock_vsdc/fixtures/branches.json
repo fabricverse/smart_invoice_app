@@ -1,0 +1,32 @@
+{
+ "bhfList": [
+  {
+   "tpin": "1000000000",
+   "bhfId": "000",
+   "bhfNm": "Headquarter",
+   "bhfSttsCd": "01",
+   "prvncNm": "LUSAKA PROVINCE",
+   "dstrtNm": "Lusaka",
+   "sctrNm": "Lusaka",
+   "locDesc": null,
+   "mgrNm": "Test Manager",
+   "mgrTelNo": "0970000000",
+   "mgrEmail": "hq@example.com",
+   "hqYn": "Y"
+  },
+  {
+   "tpin": "1000000000",
+   "bhfId": "001",
+   "bhfNm": "Ndola Branch",
+   "bhfSttsCd": "01",
+   "prvncNm": "COPPERBELT PROVINCE",
+   "dstrtNm": "Ndola",
+   "sctrNm": "Ndola",
+   "locDesc": null,
+   "mgrNm": "Branch Manager",
+   "mgrTelNo": "0970000001",
+   "mgrEmail": "ndola@example.com",
+   "hqYn": "N"
+  }
+ ]
+}

@@ -1,7 +1,7 @@
 {
  "actions": [],
  "allow_rename": 1,
- "autoname": "format:IIR-{YYYY}-{#####}",
+ "autoname": "IIR-.YYYY.-.#####",
  "creation": "2024-09-28 12:14:47.285428",
  "doctype": "DocType",
  "engine": "InnoDB",
@@ -49,11 +49,11 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2024-09-28 12:24:35.692626",
+ "modified": "2026-12-12 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Smart Invoice App",
  "name": "Import Item Request",
- "naming_rule": "Expression",
+ "naming_rule": "Expression (old style)",
  "owner": "Administrator",
  "permissions": [
   {

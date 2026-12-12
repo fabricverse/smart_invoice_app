@@ -79,6 +79,7 @@ clear_cache = "smart_invoice_app.scripts.setup.clear_session_branch_cache"
 # ----------
 
 # add methods and filters to jinja environment
+jinja = {"methods": ["smart_invoice_app.customizations.printing.is_reprint"]}
 # jinja = {
 # 	"methods": "smart_invoice_app.utils.jinja_methods",
 # 	"filters": "smart_invoice_app.utils.jinja_filters"
@@ -166,11 +167,16 @@ doc_events = {
     },
     "BOM": {"on_submit": "smart_invoice_app.app.save_item_composition"},
     "Sales Invoice": {
+        "validate": [
+            "smart_invoice_app.app.enforce_inclusive_taxes",
+            "smart_invoice_app.app.validate_debit_note",
+        ],
         # "on_update": "smart_invoice_app.app.save_invoice_api", # for testing
         "on_submit": "smart_invoice_app.app.save_invoice_api",
         "on_cancel": "smart_invoice_app.app.delete_qr_code_file",
     },
     "Purchase Invoice": {
+        "validate": "smart_invoice_app.app.enforce_inclusive_taxes",
         "on_update_after_submit": "smart_invoice_app.app.update_purchase_invoice_api",
         "on_submit": "smart_invoice_app.app.save_purchase_invoice_api",
         # "on_update": "smart_invoice_app.app.save_purchase_invoice_api", # for testing
@@ -178,7 +184,10 @@ doc_events = {
     "Stock Ledger Entry": {
         "after_insert": "smart_invoice_app.app.update_stock_movement"
     },
-    "POS Invoice": {"on_submit": "smart_invoice_app.app.save_invoice_api"},
+    "POS Invoice": {
+        "validate": "smart_invoice_app.app.enforce_inclusive_taxes",
+        "on_submit": "smart_invoice_app.app.save_invoice_api",
+    },
     "Company": {"on_trash": "smart_invoice_app.app.delete_vat_settings_for_company"},
 }
 

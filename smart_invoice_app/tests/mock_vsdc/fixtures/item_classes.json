@@ -1,0 +1,36 @@
+{
+ "itemClsList": [
+  {
+   "itemClsCd": "50102518",
+   "itemClsNm": "Bread",
+   "itemClsLvl": 4,
+   "taxTyCd": "A",
+   "mjrTgYn": "N",
+   "useYn": "Y"
+  },
+  {
+   "itemClsCd": "10000000",
+   "itemClsNm": "Live Plant and Animal Material",
+   "itemClsLvl": 1,
+   "taxTyCd": null,
+   "mjrTgYn": "N",
+   "useYn": "Y"
+  },
+  {
+   "itemClsCd": "99010000",
+   "itemClsNm": "Unclassified Product",
+   "itemClsLvl": 3,
+   "taxTyCd": "A",
+   "mjrTgYn": "N",
+   "useYn": "Y"
+  },
+  {
+   "itemClsCd": "80111600",
+   "itemClsNm": "Temporary personnel services",
+   "itemClsLvl": 3,
+   "taxTyCd": "A",
+   "mjrTgYn": "N",
+   "useYn": "Y"
+  }
+ ]
+}

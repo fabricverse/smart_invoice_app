@@ -19,7 +19,13 @@ from frappe.utils import (
 )
 from pyqrcode import create as qr_create
 
-TESTING = 1
+def testing_mode():
+    """Dev-only switch, off by default. When on, invoices are sent to ZRA with a
+    timestamp as cisInvcNo (avoids 924 duplicates when a dev site is reset) and
+    QR codes are regenerated. Never enable in production: ZRA requires the real,
+    consecutive invoice number. Enable with: bench set-config smart_invoice_testing 1
+    """
+    return bool(frappe.conf.get("smart_invoice_testing"))
 
 
 def api_date_format(date_input, date_only=False):
@@ -44,6 +50,12 @@ def api_date_format(date_input, date_only=False):
 
 
 frappe.whitelist()
+
+
+def zra_item_code(item_code):
+    """The code the item was registered with on Smart Invoice (saveItem sends
+    custom_generated_item_code). Transactions must use the same code."""
+    return frappe.get_cached_value("Item", item_code, "custom_generated_item_code") or item_code
 
 
 def get_settings(company):
@@ -79,7 +91,7 @@ def create_qr_code(doc, data):
 
     # Don't create QR Code if it already exists
     # TODO: toggle during testing using constant
-    if doc.invoice_qr_code and TESTING == 0:
+    if doc.invoice_qr_code and not testing_mode():
         return
 
     meta = frappe.get_meta(doc.doctype)
@@ -135,7 +147,7 @@ def make_smart_invoice_id(doc, data):
     """
 
     # doc.is_return will be 1 for Credit Notes, 0 for Sales Invoices
-    prefix = "CRN" if doc.is_return else "INV"
+    prefix = "CRN" if doc.is_return else ("DBN" if doc.get("is_debit_note") else "INV")
 
     # Extract numeric portion of SDC ID (e.g., SDC0020000351 -> 0020000351)
     sdc_full = data.get("sdcId") or ""
@@ -191,8 +203,8 @@ def save_item_composition(bom, method=None, branch=None):
         item = {
             "tpin": current_branch.get("tpin"),
             "bhfId": "000",
-            "itemCd": bom.item,
-            "cpstItemCd": bom_item.item_code,
+            "itemCd": zra_item_code(bom.item),
+            "cpstItemCd": zra_item_code(bom_item.item_code),
             "cpstQty": float(bom_item.stock_qty),
         }
         item.update(get_doc_user_data(bom))
@@ -370,10 +382,10 @@ def get_company_name_from_request(sync_request):
 
 def create_purchase_invoices(request_doc, invoices):
     count = 0
-    company_name = get_company_name_from_request(request_doc)
-    frappe.get_cached_doc("Company", company_name)
+    company_name = request_doc.company or get_company_name_from_request(request_doc)
+    branch_id = json.loads(request_doc.request).get("bhfId") or "000"
 
-    for invoice in invoices:
+    for invoice in invoices or []:
         if not frappe.db.exists(
             "Purchase Invoice",
             {
@@ -382,7 +394,7 @@ def create_purchase_invoices(request_doc, invoices):
                 "grand_total": invoice.get("totAmt"),
             },
         ):
-            create_invoice(invoice, company)
+            create_invoice(invoice, company_name, branch_id)
             count += 1
     if count == 0:
         sync_notification(request_doc, "No new Purchase Invoices", "blue")
@@ -392,26 +404,34 @@ def create_purchase_invoices(request_doc, invoices):
         sync_notification(request_doc, f"Downloaded {count} Purchase Invoices", "green")
 
 
-def create_invoice(invoice, company):
+def create_invoice(invoice, company_name, branch_id="000"):
+    """Create a submitted Purchase Invoice from a sale ZRA recorded against our TPIN.
+    It is not sent back to ZRA until the user accepts or rejects it (T15A)."""
     tpin = invoice.get("spplrTpin")
     name = invoice.get("spplrNm")
     branch = invoice.get("spplrBhfId")
-    settings = get_settings(invoice.company)
+    settings = get_settings(company_name)
 
     supplier = get_or_create_supplier(tpin, name, branch)
 
     items = []
     taxes = []
     for i in invoice.get("itemList"):
-        item = get_or_create_item(settins, i)
+        item = get_or_create_item(settings, i)
         item.update(
             {
                 "rate": i.get("prc"),
-                "discount": i.get("dcAmt"),
                 "qty": i.get("qty"),
-                "amount": i.get("totAmt"),
             }
         )
+        if flt(i.get("dcAmt")) and flt(i.get("qty")):
+            item.update(
+                {
+                    "price_list_rate": i.get("prc"),
+                    "discount_amount": flt(i.get("dcAmt")) / flt(i.get("qty")),
+                    "rate": flt(i.get("totAmt")) / flt(i.get("qty")),
+                }
+            )
 
         if item.get("item_tax_template"):
             tax_template = frappe.get_cached_doc(
@@ -447,12 +467,12 @@ def create_invoice(invoice, company):
             "posting_time": time,
             "set_posting_time": 1,
             "supplier": supplier,
-            "custom_branch": get_branch_name(),
+            "custom_branch": get_branch_name(branch_id, company_name),
             "bill_no": invoice.get("spplrInvcNo"),
             "bill_date": invoice_date,
             # "custom_receipt_type_code": invoice.get("rcptTyCd"),
             "custom_branch_id": invoice.get("spplrBhfId"),
-            "company": default_company,
+            "company": company_name,
             "update_stock": 1 if invoice.get("stockRlsDt") else 0,
             "items": items,
             "taxes": taxes,
@@ -461,7 +481,9 @@ def create_invoice(invoice, company):
         }
     )
 
-    if payment_code != "02":
+    # Only mark as paid when the ZRA payment type is mapped to a Mode of Payment
+    # with an account; otherwise leave it as a credit purchase to settle later.
+    if payment_code != "02" and frappe.db.exists("Mode of Payment", mode_of_payment) and cash_bank_account:
         inv.is_paid = 1
         inv.paid_amount = invoice.get("totAmt")
         inv.mode_of_payment = mode_of_payment
@@ -472,10 +494,11 @@ def create_invoice(invoice, company):
     inv.submit()
 
 
-def get_branch_name(code="000"):
-    br = frappe.get_all(
-        "Branch", filters={"custom_bhf_id": code}, fields=["name"], limit=1
-    )
+def get_branch_name(code="000", company=None):
+    filters = {"custom_bhf_id": code}
+    if company:
+        filters["custom_company"] = company
+    br = frappe.get_all("Branch", filters=filters, fields=["name"], limit=1)
     name = None
     if br:
         name = br[0].name
@@ -485,14 +508,15 @@ def get_branch_name(code="000"):
 def get_mop_from_code(code):
     # TODO: ask user to verify mop
     mop = frappe.db.sql(
-        f"""
+        """
             SELECT m.mode_of_payment as name, a.default_account as default_account
             FROM `tabMode of Payment` as m
             LEFT JOIN `tabMode of Payment Account` as a
             ON m.mode_of_payment = a.parent
-            WHERE m.custom_cd = "{code}"
+            WHERE m.custom_cd = %s
             ORDER BY m.enabled DESC
         """,
+        (code,),
         as_dict=1,
     )
 
@@ -532,17 +556,18 @@ def get_or_create_item(settings, item_data):
     name = item_data.get("itemNm")
     custom_industry_tax_type, tax_code = get_industry_tax_type(settings, item_data)
     itt = get_tax_template_by_tax_code(settings.company, tax_code)
-    uom = get_uom_by_zra_unit(item_data.get("qtyUnitCd"))
+    uom = get_uom_by_zra_unit(item_data.get("qtyUnitCd"), "10") or settings.default_uom
     item = frappe.db.sql(
-        f"""
+        """
             SELECT i.item_code as item_code, i.item_name as item_name, t.item_tax_template as item_tax_template, i.stock_uom as uom
             FROM tabItem as i
             LEFT JOIN `tabItem Tax` as t
             ON i.name = t.parent
             WHERE
-                item_code = "{code}" OR
-                LOWER(item_name) = "{name.lower()}"
+                item_code = %s OR
+                LOWER(item_name) = %s
         """,
+        (code, (name or "").lower()),
         as_dict=1,
     )
 
@@ -564,7 +589,10 @@ def get_or_create_item(settings, item_data):
         new.custom_item_cls = get_item_class_by_code(item_data.get("itemClsCd"))
         new.country_of_origin = "Zambia"  #
         new.stock_uom = uom
-        new.custom_pkg_unit = get_uom_by_zra_unit(item_data.get("pkgUnitCd"))
+        new.custom_pkg_unit = (
+            get_uom_by_zra_unit(item_data.get("pkgUnitCd"), "17")
+            or settings.default_packing_unit
+        )
 
         new.custom_industry_tax_type = custom_industry_tax_type
 
@@ -626,14 +654,12 @@ def get_industry_tax_type(settings, item_data=None, tax_code=None):
 
 def get_item_class_by_code(code):
     rs = frappe.db.sql(
-        f"""
-        SELECT item_cls_nm
+        """
+        SELECT name
         FROM `tabItem Class`
-        WHERE
-            item_cls_cd = "{code}" OR
-            item_cls_nm = "{code}"
-
+        WHERE item_cls_cd = %(code)s OR item_cls_nm = %(code)s
         """,
+        {"code": code},
         as_dict=1,
     )
 
@@ -651,38 +677,46 @@ def get_item_class_by_code(code):
             }
         ).insert(ignore_permissions=True, ignore_mandatory=True)
 
-        cls = new_class.item_cls_nm
+        cls = new_class.name
 
     if rs:
-        cls = rs[0].item_cls_nm
+        cls = rs[0].name  # Item Class is named by its code; Item links to the name
     return cls
 
 
-def get_uom_by_zra_unit(zra_unit):
-    rs = frappe.db.sql(
-        f"""
-        SELECT uom_name
-        FROM `tabUOM`
-        WHERE
-            custom_code_cd = "{zra_unit}"
-        """,
-        as_dict=1,
-    )
-    uom = None
-    if rs:
-        uom = rs[0].uom_name
-    return uom
+def get_uom_by_zra_unit(zra_unit, class_code=None):
+    """UOM mapped to a ZRA quantity (class 10) or packing (class 17) unit code.
+    UOMs created during Load Parameters only carry custom_cd ("17-BA-Barrel"),
+    so match on that too."""
+    if not zra_unit:
+        return None
+    classes = [class_code] if class_code else ["10", "17"]
+    for cls in classes:
+        rs = frappe.db.sql(
+            """
+            SELECT uom_name FROM `tabUOM`
+            WHERE custom_code_cd = %s OR custom_cd LIKE %s
+            ORDER BY (custom_code_cd = %s) DESC
+            LIMIT 1
+            """,
+            (zra_unit, f"{cls}-{zra_unit}-%", zra_unit),
+            as_dict=1,
+        )
+        if rs:
+            return rs[0].uom_name
+    return None
 
 
 def get_or_create_supplier(tpin, name, branch):
     supplier = frappe.db.sql(
-        f"""
+        """
         SELECT name, supplier_name, tax_id, custom_supplier_branch_id
         FROM tabSupplier
         WHERE
-            LOWER(supplier_name) = "{name.lower()}" OR
-            tax_id = "{tpin}"
+            LOWER(supplier_name) = %s OR
+            tax_id = %s
         """,
+        ((name or "").lower(), tpin),
         as_dict=1,
     )
 
@@ -708,7 +742,10 @@ def get_or_create_supplier(tpin, name, branch):
         return supplier[0].name
     else:
         new = frappe.new_doc("Supplier")
-        new.supplier_group = "All Supplier Groups"
+        # "All Supplier Groups" is a group node, which ERPNext refuses on a supplier
+        new.supplier_group = frappe.db.get_single_value(
+            "Buying Settings", "supplier_group"
+        ) or frappe.db.get_value("Supplier Group", {"is_group": 0}, "name")
         new.supplier_name = name
         new.tax_id = tpin
         new.custom_supplier_branch_id = branch
@@ -749,8 +786,7 @@ from smart_invoice_api.api import save_purchase as api_save_purchase
 
 @frappe.whitelist()
 def save_purchase_invoice_api(invoice, method=None, branch=None):
-
-    verify_connection(invoice.company)
+    online = verify_connection(invoice.company)
 
     if frappe.flags.dont_sync == 1 or invoice.custom_asycuda == 1:
         frappe.flags.dont_sync = 0
@@ -773,6 +809,8 @@ def save_purchase_invoice_api(invoice, method=None, branch=None):
     }
     api_save_purchase(invoice_data, meta)
 
+    if not online:
+        offline_notice()
     start_sync_msg(meta)
     return True
 
@@ -834,6 +872,18 @@ def get_invoice_data(invoice, branch=None):
             if rfd_rsn_cd:
                 rfd_dt = api_date_format(f"{posting_date} {posting_time}")
             cancel_date = get_cancel_date(invoice)
+        elif invoice.get("is_debit_note") and invoice.return_against:
+            # Debit note (T10B): an upward adjustment of an issued tax invoice
+            original_invoice = frappe.get_cached_doc(
+                invoice.doctype, invoice.return_against
+            )
+            rcpt_ty_cd = "D"
+            sales_stts_cd = "02"
+            org_invc_no = original_invoice.custom_receipt_no
+            org_sdc_id = original_invoice.custom_sdc_id
+            rfd_dt = None
+            rfd_rsn_cd = ""
+            cancel_date = None
         else:
             rcpt_ty_cd = "S"
             sales_stts_cd = "02"
@@ -843,6 +893,7 @@ def get_invoice_data(invoice, branch=None):
             rfd_rsn_cd = ""
             cancel_date = None
 
+        is_debit_note = rcpt_ty_cd == "D"
         data = {
             "custTpin": party.tax_id,
             "custNm": party.customer_name,
@@ -855,8 +906,12 @@ def get_invoice_data(invoice, branch=None):
             "saleCtyCd": "1",
             "prchrAcptcYn": "Y",
             "lpoNumber": invoice.po_no if invoice.custom_validate_lpo == 1 else None,
-            "dbtRsnCd": None,
-            "invcAdjustReason": None,
+            "dbtRsnCd": invoice.get("custom_debit_note_reason_code")
+            if is_debit_note
+            else None,
+            "invcAdjustReason": (invoice.get("custom_other_reason") or None)
+            if is_debit_note
+            else None,
         }
 
     else:  # if purchase invoice
@@ -907,7 +962,7 @@ def get_invoice_data(invoice, branch=None):
             "bhfId": branch.custom_bhf_id,
             "orgSdcId": org_sdc_id,
             "orgInvcNo": org_invc_no,
-            "cisInvcNo": invoice.name if TESTING == 0 else test_invoice_name,
+            "cisInvcNo": test_invoice_name if testing_mode() else invoice.name,
             "rfdDt": rfd_dt,
             "rfdRsnCd": rfd_rsn_cd,
             "totItemCnt": len(invoice.items),
@@ -997,9 +1052,20 @@ def calculate_item_taxes(invoice, data, items, country_code=None):
         price = flt(abs(item.rate), 3)
         amt = flt(abs(item.amount), 3)
 
+        # Item level discount: ZRA wants the undiscounted price and the discount
+        # separately (splyAmt = prc x qty, totAmt = splyAmt - dcAmt).
+        supply_amt, dc_rate, dc_amt = amt, 0.0, 0.0
+        if flt(item.discount_amount) > 0 and flt(item.price_list_rate) > 0:
+            price = flt(abs(item.price_list_rate), 3)
+            supply_amt = flt(price * qty, 3)
+            dc_amt = flt(supply_amt - amt, 3)
+            dc_rate = flt(item.discount_percentage, 3) or (
+                flt(dc_amt / supply_amt * 100, 3) if supply_amt else 0.0
+            )
+
         item_data = {
             "itemSeq": idx,
-            "itemCd": item.item_code,
+            "itemCd": zra_item_code(item.item_code),
             "itemClsCd": item_doc.custom_item_cls_cd or default_item_class_code,
             "itemNm": item.item_code,
             "bcd": None,
@@ -1008,15 +1074,15 @@ def calculate_item_taxes(invoice, data, items, country_code=None):
             "qtyUnitCd": unit_cd or "U",
             "qty": qty,
             "prc": price,
-            "splyAmt": amt,
-            "dcRt": 0.0,
-            "dcAmt": 0.0,
+            "splyAmt": supply_amt,
+            "dcRt": dc_rate,
+            "dcAmt": dc_amt,
             "isrccCd": None,
             "isrccNm": None,
             "rrp": price,
             "isrcRt": 0.0,
             "isrcAmt": 0.0,
-            "totDcAmt": 0.0,
+            "totDcAmt": dc_amt,
             "totAmt": amt,
             "taxblAmt": 0.0,
             "taxAmt": 0.0,
@@ -1187,6 +1253,17 @@ def calculate_item_taxes(invoice, data, items, country_code=None):
                     "totAmt": flt(inv_tot_amt, 4),
                 }
             )
+
+            # Add this item to the invoice header totals, as the VAT branch below does.
+            data.update(
+                {
+                    f"taxblAmt{tax_code}": flt(data[f"taxblAmt{tax_code}"] + inv_taxable_amount, 4),
+                    f"taxAmt{tax_code}": flt(data[f"taxAmt{tax_code}"] + inv_tax_amount, 4),
+                    "totTaxblAmt": flt(data["totTaxblAmt"] + tot_taxbl_amt, 4),
+                    "totTaxAmt": flt(data["totTaxAmt"] + tot_tax_amt, 4),
+                    "totAmt": flt(data["totAmt"] + inv_tot_amt, 4),
+                }
+            )
         # elif item_doc.custom_industry_tax_type == "Rental Tax": # TODO: implement these tax types
         #     not_supported()
         # elif item_doc.custom_industry_tax_type == "Service Tax":
@@ -1266,6 +1343,22 @@ def get_reconciliation_qty(ledger):
     return flt(qty, 3)
 
 
+def get_ledger_branch(ledger, settings):
+    """(tpin, bhfId) of the branch the stock movement belongs to: the voucher's
+    Smart Invoice branch when it has one, else the company's HQ (000)."""
+    branch_name = None
+    meta = frappe.get_meta(ledger.voucher_type)
+    if meta.has_field("custom_branch"):
+        branch_name = frappe.db.get_value(ledger.voucher_type, ledger.voucher_no, "custom_branch")
+    if branch_name:
+        branch = frappe.db.get_value(
+            "Branch", branch_name, ["custom_tpin", "custom_bhf_id"], as_dict=True
+        )
+        if branch and branch.custom_bhf_id:
+            return branch.custom_tpin or settings.tpin, branch.custom_bhf_id
+    return settings.tpin, "000"
+
+
 def get_item_data(ledger):
     item_doc = frappe.get_cached_doc("Item", ledger.item_code)
     company = frappe.get_cached_doc("Company", ledger.company)
@@ -1294,7 +1387,7 @@ def get_item_data(ledger):
     # Initial Item and Stock Data structures
     item_data = {
         "itemSeq": 1,
-        "itemCd": ledger.item_code,
+        "itemCd": zra_item_code(ledger.item_code),
         "itemNm": ledger.item_code,
         "itemClsCd": item_doc.custom_item_cls_cd or default_item_class_code,
         "bcd": None,
@@ -1318,9 +1411,10 @@ def get_item_data(ledger):
         "totDcAmt": 0.0,
     }
 
+    tpin, bhf_id = get_ledger_branch(ledger, settings)
     stock_item_data = {
-        "tpin": settings.tpin,
-        "bhfId": "000",
+        "tpin": tpin,
+        "bhfId": bhf_id,
         "sarNo": 1,
         "orgSarNo": 0,
         "regTyCd": "M",
@@ -1483,7 +1577,7 @@ def get_tax_logic(ledger, item_doc, company, settings, amt, stock_item_data, ite
         # Company Default Fallback
         tax_code = (settings.item_tax_code or "A").upper()
         if not tax_code:
-            set_defaults_expection()
+            set_defaults_exception()
         code_doc = frappe.get_cached_value(
             "Code", {"cd": tax_code}, ["cd_nm", "user_dfn_cd1"], as_dict=True
         )
@@ -1589,10 +1683,19 @@ def get_tax_logic(ledger, item_doc, company, settings, amt, stock_item_data, ite
     return stock_item_data, item_data
 
 
-def set_defaults_exception():
-    frappe.throw(
-        f"Set <b>Company Defaults</b> in <a href='{settings.get_url()}'>{frappe.bold(settings.company)}<b>'s Smart Invoice Settings</b></a>"
-    )
+def set_defaults_exception(company=None):
+    if not company:
+        try:
+            company = (get_user_branch() or {}).get("company")
+        except Exception:
+            company = None
+    company = company or frappe.defaults.get_user_default("Company")
+    if company:
+        url = frappe.utils.get_url_to_form("Smart Invoice Settings", company)
+        frappe.throw(
+            f"Set <b>Company Defaults</b> in <a href='{url}'>{frappe.bold(company)}<b>'s Smart Invoice Settings</b></a>"
+        )
+    frappe.throw("Set <b>Company Defaults</b> in <b>Smart Invoice Settings</b>")
 
 
 def get_valuation_price(ledger):
@@ -2370,6 +2473,12 @@ def create_item_taxes(company_name):
     )
     ensure_tax_accounts(codes, company.name, abbr)
 
+    tax_codes = {}
+    for tax_code in codes:
+        existing = f"{tax_code.cd_nm} - {abbr}"
+        if frappe.db.exists("Item Tax Template", existing):
+            tax_codes[tax_code.cd] = existing
+
     for tax_code in codes:
         if tax_code.cd not in tax_codes.keys():
             item_tax = frappe.new_doc("Item Tax Template")
@@ -2415,7 +2524,7 @@ def set_item_taxes(invoice, auto_tax=None):
 
     if not default_item_tax:
         create_item_taxes(invoice.company)
-        set_defaults_exception()
+        set_defaults_exception(invoice.company)
 
     for item in invoice.items:
         if item.item_tax_template:
@@ -2504,9 +2613,10 @@ def get_branches_assigned_to_user(name, user=None):
         user = user or "Administrator"
     join = ""
     more_conditions = ""
+    values = {"name": name, "lower_name": (name or "").lower(), "user": user}
 
     if user != "Administrator":
-        more_conditions = f'AND u.user_id = "{user}"AND u.user_id = "{user}"'
+        more_conditions = "AND u.user_id = %(user)s"
         join = "RIGHT JOIN `tabBranch User` as u ON b.name = u.parent"
 
     sql = f"""
@@ -2514,12 +2624,12 @@ def get_branches_assigned_to_user(name, user=None):
         FROM `tabBranch` as b
         {join}
         WHERE
-            (b.name = "{name}" OR
-            LOWER(b.name) = "{name.lower()}")
+            (b.name = %(name)s OR
+            LOWER(b.name) = %(lower_name)s)
             {more_conditions}
     """
 
-    return frappe.db.sql(sql, as_dict=1)
+    return frappe.db.sql(sql, values, as_dict=1)
 
 
 @frappe.whitelist()
@@ -2959,13 +3069,14 @@ def after_sync_process(request_doc, method=None):
                     request_doc.function == "get_codes"
                     and request_doc.status == "Success"
                 ):
+                    # Store codes first: branch loading needs the branch status codes.
+                    finish_updating_codes(request_doc)
+
                     update_branches(
                         request_doc.company,
                         initialize=True,
                         doctype="Smart Invoice Settings",
                     )
-
-                    finish_updating_codes(request_doc)
 
                     return
                 elif (
@@ -3111,28 +3222,30 @@ def sync_success_msg(doc=None):
     sync_notification(doc, "Synchronised with Smart Invoice", "green")
 
 
-from erpnext.stock.stock_ledger import get_stock_balance
+from erpnext.stock.utils import get_stock_balance
 
 
 def get_stock_master_data(stock_item_data, ledger):
-    balance = (
-        frappe.get_cached_value(
-            "Bin",
-            {"item_code": ledger.item_code, "warehouse": ledger.warehouse},
-            "actual_qty",
-        )
-        or 0
+    """Remaining quantity (rsdQty) of the item for the company, from the stock ledger.
+
+    Reading the Bin and adding the movement double counted it whenever the sync ran
+    after the voucher had updated the Bin (e.g. sales, synced after the VSDC answers).
+    The ledger sum is right either way, since this entry is already inserted.
+    """
+    balance = flt(
+        frappe.db.sql(
+            """
+            SELECT SUM(actual_qty) FROM `tabStock Ledger Entry`
+            WHERE item_code = %s AND company = %s AND is_cancelled = 0
+            """,
+            (ledger.item_code, ledger.company),
+        )[0][0]
     )
-    operation = "add" if ledger.actual_qty > 0 else "sub"
-    if operation == "add":
-        balance += abs(ledger.actual_qty)
-    else:
-        balance -= abs(ledger.actual_qty)
 
     stock_master_data = {
         "tpin": stock_item_data.get("tpin"),
         "bhfId": stock_item_data.get("bhfId"),
-        "stockItemList": [{"itemCd": ledger.item_code, "rsdQty": balance}],
+        "stockItemList": [{"itemCd": zra_item_code(ledger.item_code), "rsdQty": balance}],
     }
 
     stock_master_data.update(get_doc_user_data(ledger))  # add user info
@@ -3243,7 +3356,9 @@ def update_item_api(item, method=None, branch=None):
 
 
 def verify_connection(company_name):
-    """Quickly checks if the VSDC service is actively running and responsive without using a standard request"""
+    """Returns True when the VSDC answers. Never blocks a transaction: when the VSDC
+    is unreachable the document is still saved and its Sync Request waits in
+    "Connection Error" until smart_invoice_api.sync.sync_failed_requests sends it."""
 
     settings = get_settings(company_name)
     base_url = settings.base_url
@@ -3252,26 +3367,58 @@ def verify_connection(company_name):
         frappe.throw(_(f"Check Smart Invoice Settings for {frappe.bold(company_name)}"))
 
     try:
-        # Test if the endpoint is actually alive (Simulating the curl behavior)
-        # We use a short timeout (e.g., 3 seconds) so the UI doesn't hang if it's completely down.
         response = requests.get(base_url, timeout=3)
-
-        # If the server responds with a 200 OK (even if it's the sandbox HTML page), it is ONLINE
-        if response.status_code == 200:
+        if response.status_code < 500:
             return True
-
     except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
-        # Catch service downs, wrong IPs, ports being closed, or firewall blockages
         pass
     except Exception as e:
         frappe.log_error(f"Unexpected error checking VSDC connection: {str(e)}")
 
-    # 3. If it didn't return True, it's offline.
-    # Throw the exception to halt 'on_submit'
-    frappe.throw(
-        _(
-            "VSDC is offline. Try again shortly, or contact support if this keeps happening"
+    return False
+
+
+def enforce_inclusive_taxes(doc, method=None):
+    """Smart Invoice amounts are worked out as tax inclusive (taxable = amount / (1 + rate)).
+    The desk client script ticks "included in print rate"; do the same on the server so
+    invoices made by API, data import or POS match what is sent to ZRA."""
+    if get_region(doc.company) != "Zambia":
+        return
+    changed = False
+    for tax in doc.get("taxes") or []:
+        if tax.charge_type == "On Net Total" and not tax.included_in_print_rate:
+            tax.included_in_print_rate = 1
+            changed = True
+    if changed:
+        doc.calculate_taxes_and_totals()
+
+
+def validate_debit_note(doc, method=None):
+    """ZRA debit notes (receipt type D) must name the original tax invoice, as issued by
+    Smart Invoice, and a debit note reason (code class 67)."""
+    if not doc.get("is_debit_note") or get_region(doc.company) != "Zambia":
+        return
+    if not doc.return_against:
+        frappe.throw(_("A debit note must reference the original tax invoice (Return Against)."))
+    if not frappe.db.get_value("Sales Invoice", doc.return_against, "custom_receipt_no"):
+        frappe.throw(
+            _("The original invoice {0} has not been issued on Smart Invoice yet, so it can't be adjusted.").format(
+                doc.return_against
+            )
         )
+    if not doc.get("custom_debit_note_reason_code") and doc.get("custom_debit_note_reason"):
+        doc.custom_debit_note_reason_code = frappe.db.get_value("Code", doc.custom_debit_note_reason, "cd")
+    if not doc.get("custom_debit_note_reason_code"):
+        frappe.throw(_("Select a Debit Note Reason."))
+
+
+def offline_notice():
+    frappe.msgprint(
+        _(
+            "Smart Invoice is offline. The transaction is saved and will be sent to ZRA automatically once the connection is back."
+        ),
+        title=_("Smart Invoice Offline"),
+        indicator="orange",
     )
 
 
@@ -3280,7 +3427,8 @@ from smart_invoice_api.api import save_sales as api_save_sales
 
 @frappe.whitelist()
 def save_invoice_api(invoice, method=None, branch=None):
-    verify_connection(invoice.company)
+    if not verify_connection(invoice.company):
+        offline_notice()
 
     invoice_data = get_invoice_data(invoice, branch=branch)
     meta = {
@@ -3383,11 +3531,7 @@ def get_items_api(initialize=False):
     api_select_items(data, meta, initialize=True)
 
 
-def get_item_api(item_code):
-    """cant find caller"""
-    data = {"itemCd": item_code}
-    response = api("/api/method/smart_invoice_api.api.select_item", data)
-    # return validate_api_response(response)
+
 
 
 @frappe.whitelist()
@@ -3519,13 +3663,41 @@ def finish_sync_items(request_doc, initialize=False):
     return True
 
 
+VAT_CATEGORY_CODES = ["A", "B", "C1", "C2", "C3", "D", "E", "RVAT"]
+
+
+def get_item_tax_codes(item):
+    """Returns (vat category code, ZRA code of the item's first tax template).
+
+    The VAT code comes from the template when it is a VAT template, else from the
+    row's Tax Category code. The template code doubles as the levy/excise category.
+    """
+    if not item.taxes:
+        return None, None
+    row = item.taxes[0]
+    template_code = (
+        frappe.get_cached_value("Item Tax Template", row.item_tax_template, "custom_code")
+        if row.item_tax_template
+        else None
+    )
+    template_code = (template_code or "").upper() or None
+    if template_code in VAT_CATEGORY_CODES:
+        return template_code, template_code
+    category_code = (
+        frappe.get_cached_value("Tax Category", row.tax_category, "custom_cd")
+        if row.get("tax_category")
+        else None
+    )
+    return category_code, template_code
+
+
 def prepare_item_data(item):
 
     branch = get_user_branch()
 
     users = {d.name: d for d in frappe.get_all("User", fields=["name", "full_name"])}
 
-    tax_code = item.taxes[0].tax_category if item.taxes else None
+    tax_code, template_code = get_item_tax_codes(item)
     batch = None  # skipping batch for now
     barcode = item.barcodes[0].barcode if item.barcodes else None
     item_type = frappe.get_cached_value(
@@ -3551,8 +3723,15 @@ def prepare_item_data(item):
 
     default_price = get_item_price(item, branch.get("company"))
     unit, pkg_unit = get_unit_code(item, branch.get("company"))
-    gen_item_code = item.custom_generated_item_code or generate_item_code(item)
+    # after_insert (saveItem) and on_update (updateItem) both run on a new item with
+    # the same in-memory doc; re-read so the second call doesn't generate a new code.
+    gen_item_code = (
+        item.custom_generated_item_code
+        or frappe.db.get_value("Item", item.name, "custom_generated_item_code")
+        or generate_item_code(item)
+    )
     if not item.custom_generated_item_code:
+        item.custom_generated_item_code = gen_item_code
         frappe.db.set_value(
             "Item", item.name, "custom_generated_item_code", gen_item_code
         )
@@ -3572,13 +3751,13 @@ def prepare_item_data(item):
         "pkgUnitCd": pkg_unit,
         "qtyUnitCd": unit,
         "vatCatCd": tax_code or "B",
-        "iplCatCd": item.custom_ipl_cat_cd
+        "iplCatCd": (item.get("custom_ipl_cat_cd") or template_code)
         if item.custom_industry_tax_type == "Insurance Premium Levy"
         else None,
-        "tlCatCd": item.custom_tl_cat_cd
+        "tlCatCd": (item.get("custom_tl_cat_cd") or template_code)
         if item.custom_industry_tax_type == "Tourism Levy"
         else None,
-        "exciseTxCatCd": item.custom_excise_code
+        "exciseTxCatCd": (item.get("custom_excise_code") or template_code)
         if item.custom_industry_tax_type == "Excise Duty"
         else None,
         "svcChargeYn": "Y"
@@ -3621,7 +3800,7 @@ def sync_customer(doc, method=None):
     customer = doc.as_dict()
 
     if not customer.tax_id or len(customer.tax_id) != 10:
-        frappe.db.commit()
+        # No commit before throwing: it saved customers with an invalid TPIN.
         frappe.throw(
             f"Smart Invoice requires 10 digit TPIN for {frappe.bold(customer.get('customer_name'))}. {frappe.bold(customer.get('tax_id'))} is not valid."
         )
@@ -3706,23 +3885,6 @@ def sync_customer(doc, method=None):
     return
 
 
-@frappe.whitelist()
-def get_customer_api(customer):  # incomplete
-    customer = validate_customer(customer)
-    frappe.throw(f"Function is incomplete")
-
-    if not customer:
-        return
-    data = {
-        "tpin": customer.get("custom_tpin"),
-        "bhfId": "000",
-        "custmTpin": customer.tax_id,
-    }
-
-    response = api("/api/method/smart_invoice_api.api.select_customer", data)
-    # return validate_api_response(response)
-
-
 def get_branch_tpin(branch):
     if type(branch) == str:
         branch = frappe.get_cached_doc("Branch", branch)
@@ -3733,38 +3895,6 @@ def get_branch_tpin(branch):
     return tpin
 
 
-@frappe.whitelist()
-def save_customer_api(customer, company=None, branch=None):
-
-    if not customer:
-        return
-
-    custom_bhf_id = branch.custom_bhf_id if branch else "000"
-    tpin = get_branch_tpin(branch)
-
-    users = {d.name: d for d in frappe.get_all("User", fields=["name", "full_name"])}
-    address = customer.address_html
-    contact = frappe.get_cached_doc("Contact", customer.contact_person)
-    mobile_no = customer.mobile_no
-    email = customer.email_id
-
-    data = {
-        "tpin": tpin,
-        "bhfId": custom_bhf_id,
-        "custTpin": customer.tax_id,
-        "custNo": mobile_no,
-        "custNm": customer.customer_name,
-        "email": email,
-        "faxNo": contact.custom_fax_no,
-        "adrs": address,
-        "useYn": "Y",
-        "regrNm": users[customer.owner].full_name,
-        "regrId": customer.owner,
-        "modrNm": users[frappe.session.user].full_name,
-        "modrId": frappe.session.user,
-    }
-    response = api("/api/method/smart_invoice_api.api.save_branche_customer", data)
-    # return validate_api_response(response)
 
 
 from smart_invoice_api.api import save_branche_user as api_save_branche_user
@@ -4302,7 +4432,11 @@ def finish_updating_codes(request_doc):
                         "user_dfn_cd1": api_user_val,
                         "mapped_doctype": mapped_doctype or "",
                     }
-                ).insert(ignore_permissions=True)
+                )
+                # On a fresh site no branch is selected yet, so mapping needs the
+                # company from the sync request rather than the user's session branch.
+                new_code.flags.company = request_doc.company
+                new_code.insert(ignore_permissions=True)
                 existing_codes[new_code.name] = new_code
             else:
                 update_code_optimized(
