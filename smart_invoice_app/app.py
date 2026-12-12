@@ -376,10 +376,10 @@ def get_company_name_from_request(sync_request):
 
 def create_purchase_invoices(request_doc, invoices):
     count = 0
-    company_name = get_company_name_from_request(request_doc)
-    frappe.get_cached_doc("Company", company_name)
+    company_name = request_doc.company or get_company_name_from_request(request_doc)
+    branch_id = json.loads(request_doc.request).get("bhfId") or "000"
 
-    for invoice in invoices:
+    for invoice in invoices or []:
         if not frappe.db.exists(
             "Purchase Invoice",
             {
@@ -388,7 +388,7 @@ def create_purchase_invoices(request_doc, invoices):
                 "grand_total": invoice.get("totAmt"),
             },
         ):
-            create_invoice(invoice, company)
+            create_invoice(invoice, company_name, branch_id)
             count += 1
     if count == 0:
         sync_notification(request_doc, "No new Purchase Invoices", "blue")
@@ -398,26 +398,34 @@ def create_purchase_invoices(request_doc, invoices):
         sync_notification(request_doc, f"Downloaded {count} Purchase Invoices", "green")
 
 
-def create_invoice(invoice, company):
+def create_invoice(invoice, company_name, branch_id="000"):
+    """Create a submitted Purchase Invoice from a sale ZRA recorded against our TPIN.
+    It is not sent back to ZRA until the user accepts or rejects it (T15A)."""
     tpin = invoice.get("spplrTpin")
     name = invoice.get("spplrNm")
     branch = invoice.get("spplrBhfId")
-    settings = get_settings(invoice.company)
+    settings = get_settings(company_name)
 
     supplier = get_or_create_supplier(tpin, name, branch)
 
     items = []
     taxes = []
     for i in invoice.get("itemList"):
-        item = get_or_create_item(settins, i)
+        item = get_or_create_item(settings, i)
         item.update(
             {
                 "rate": i.get("prc"),
-                "discount": i.get("dcAmt"),
                 "qty": i.get("qty"),
-                "amount": i.get("totAmt"),
             }
         )
+        if flt(i.get("dcAmt")) and flt(i.get("qty")):
+            item.update(
+                {
+                    "price_list_rate": i.get("prc"),
+                    "discount_amount": flt(i.get("dcAmt")) / flt(i.get("qty")),
+                    "rate": flt(i.get("totAmt")) / flt(i.get("qty")),
+                }
+            )
 
         if item.get("item_tax_template"):
             tax_template = frappe.get_cached_doc(
@@ -453,12 +461,12 @@ def create_invoice(invoice, company):
             "posting_time": time,
             "set_posting_time": 1,
             "supplier": supplier,
-            "custom_branch": get_branch_name(),
+            "custom_branch": get_branch_name(branch_id, company_name),
             "bill_no": invoice.get("spplrInvcNo"),
             "bill_date": invoice_date,
             # "custom_receipt_type_code": invoice.get("rcptTyCd"),
             "custom_branch_id": invoice.get("spplrBhfId"),
-            "company": default_company,
+            "company": company_name,
             "update_stock": 1 if invoice.get("stockRlsDt") else 0,
             "items": items,
             "taxes": taxes,
@@ -467,7 +475,9 @@ def create_invoice(invoice, company):
         }
     )
 
-    if payment_code != "02":
+    # Only mark as paid when the ZRA payment type is mapped to a Mode of Payment
+    # with an account; otherwise leave it as a credit purchase to settle later.
+    if payment_code != "02" and frappe.db.exists("Mode of Payment", mode_of_payment) and cash_bank_account:
         inv.is_paid = 1
         inv.paid_amount = invoice.get("totAmt")
         inv.mode_of_payment = mode_of_payment
@@ -478,10 +488,11 @@ def create_invoice(invoice, company):
     inv.submit()
 
 
-def get_branch_name(code="000"):
-    br = frappe.get_all(
-        "Branch", filters={"custom_bhf_id": code}, fields=["name"], limit=1
-    )
+def get_branch_name(code="000", company=None):
+    filters = {"custom_bhf_id": code}
+    if company:
+        filters["custom_company"] = company
+    br = frappe.get_all("Branch", filters=filters, fields=["name"], limit=1)
     name = None
     if br:
         name = br[0].name
@@ -491,14 +502,15 @@ def get_branch_name(code="000"):
 def get_mop_from_code(code):
     # TODO: ask user to verify mop
     mop = frappe.db.sql(
-        f"""
+        """
             SELECT m.mode_of_payment as name, a.default_account as default_account
             FROM `tabMode of Payment` as m
             LEFT JOIN `tabMode of Payment Account` as a
             ON m.mode_of_payment = a.parent
-            WHERE m.custom_cd = "{code}"
+            WHERE m.custom_cd = %s
             ORDER BY m.enabled DESC
         """,
+        (code,),
         as_dict=1,
     )
 
@@ -538,17 +550,18 @@ def get_or_create_item(settings, item_data):
     name = item_data.get("itemNm")
     custom_industry_tax_type, tax_code = get_industry_tax_type(settings, item_data)
     itt = get_tax_template_by_tax_code(settings.company, tax_code)
-    uom = get_uom_by_zra_unit(item_data.get("qtyUnitCd"))
+    uom = get_uom_by_zra_unit(item_data.get("qtyUnitCd"), "10") or settings.default_uom
     item = frappe.db.sql(
-        f"""
+        """
             SELECT i.item_code as item_code, i.item_name as item_name, t.item_tax_template as item_tax_template, i.stock_uom as uom
             FROM tabItem as i
             LEFT JOIN `tabItem Tax` as t
             ON i.name = t.parent
             WHERE
-                item_code = "{code}" OR
-                LOWER(item_name) = "{name.lower()}"
+                item_code = %s OR
+                LOWER(item_name) = %s
         """,
+        (code, (name or "").lower()),
         as_dict=1,
     )
 
@@ -570,7 +583,10 @@ def get_or_create_item(settings, item_data):
         new.custom_item_cls = get_item_class_by_code(item_data.get("itemClsCd"))
         new.country_of_origin = "Zambia"  #
         new.stock_uom = uom
-        new.custom_pkg_unit = get_uom_by_zra_unit(item_data.get("pkgUnitCd"))
+        new.custom_pkg_unit = (
+            get_uom_by_zra_unit(item_data.get("pkgUnitCd"), "17")
+            or settings.default_packing_unit
+        )
 
         new.custom_industry_tax_type = custom_industry_tax_type
 
@@ -664,31 +680,39 @@ def get_item_class_by_code(code):
     return cls
 
 
-def get_uom_by_zra_unit(zra_unit):
-    rs = frappe.db.sql(
-        f"""
-        SELECT uom_name
-        FROM `tabUOM`
-        WHERE
-            custom_code_cd = "{zra_unit}"
-        """,
-        as_dict=1,
-    )
-    uom = None
-    if rs:
-        uom = rs[0].uom_name
-    return uom
+def get_uom_by_zra_unit(zra_unit, class_code=None):
+    """UOM mapped to a ZRA quantity (class 10) or packing (class 17) unit code.
+    UOMs created during Load Parameters only carry custom_cd ("17-BA-Barrel"),
+    so match on that too."""
+    if not zra_unit:
+        return None
+    classes = [class_code] if class_code else ["10", "17"]
+    for cls in classes:
+        rs = frappe.db.sql(
+            """
+            SELECT uom_name FROM `tabUOM`
+            WHERE custom_code_cd = %s OR custom_cd LIKE %s
+            ORDER BY (custom_code_cd = %s) DESC
+            LIMIT 1
+            """,
+            (zra_unit, f"{cls}-{zra_unit}-%", zra_unit),
+            as_dict=1,
+        )
+        if rs:
+            return rs[0].uom_name
+    return None
 
 
 def get_or_create_supplier(tpin, name, branch):
     supplier = frappe.db.sql(
-        f"""
+        """
         SELECT name, supplier_name, tax_id, custom_supplier_branch_id
         FROM tabSupplier
         WHERE
-            LOWER(supplier_name) = "{name.lower()}" OR
-            tax_id = "{tpin}"
+            LOWER(supplier_name) = %s OR
+            tax_id = %s
         """,
+        ((name or "").lower(), tpin),
         as_dict=1,
     )
 
@@ -714,7 +738,10 @@ def get_or_create_supplier(tpin, name, branch):
         return supplier[0].name
     else:
         new = frappe.new_doc("Supplier")
-        new.supplier_group = "All Supplier Groups"
+        # "All Supplier Groups" is a group node, which ERPNext refuses on a supplier
+        new.supplier_group = frappe.db.get_single_value(
+            "Buying Settings", "supplier_group"
+        ) or frappe.db.get_value("Supplier Group", {"is_group": 0}, "name")
         new.supplier_name = name
         new.tax_id = tpin
         new.custom_supplier_branch_id = branch

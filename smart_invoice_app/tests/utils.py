@@ -154,3 +154,30 @@ def sync_requests_for(doc):
         r.request = json.loads(r.request or "{}")
         r.response = json.loads(r.response or "{}")
     return rows
+
+
+def make_supplier(name="UAT Supplier Ltd", tpin="3000000001"):
+    if frappe.db.exists("Supplier", name):
+        return name
+    frappe.get_doc({
+        "doctype": "Supplier", "supplier_name": name, "tax_id": tpin, "supplier_group": "Local",
+        "supplier_type": "Company", "custom_supplier_branch_id": "000",
+    }).insert(ignore_permissions=True)
+    frappe.db.commit()
+    return name
+
+
+def make_purchase_invoice(items, supplier=None, status="Approved", submit=True, **kwargs):
+    branch = select_branch(kwargs.pop("bhf_id", "000"))
+    pi = frappe.get_doc({
+        "doctype": "Purchase Invoice", "company": COMPANY, "supplier": supplier or make_supplier(),
+        "posting_date": nowdate(), "bill_no": kwargs.pop("bill_no", frappe.generate_hash(length=8)),
+        "custom_branch": branch, "custom_invoice_status": status,
+        "items": [{"item_code": c, "qty": q, "rate": r} for c, q, r in items], **kwargs,
+    })
+    pi.set_missing_values()
+    pi.insert(ignore_permissions=True)
+    if submit:
+        pi.submit()
+    frappe.db.commit()
+    return frappe.get_doc("Purchase Invoice", pi.name)

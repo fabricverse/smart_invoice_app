@@ -176,6 +176,8 @@ class Code(Document):
 
         new_doc.uom_name = self.cd_nm
         new_doc.custom_cd = self.name
+        new_doc.custom_code_cd = self.cd
+        new_doc.custom_code_class_name = self.cd_cls
         new_doc.enabled = 1
 
         new_doc.insert(ignore_permissions=True, ignore_mandatory=True)
