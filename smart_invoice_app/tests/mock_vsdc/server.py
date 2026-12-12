@@ -29,6 +29,22 @@ VAT_CODES = ["A", "B", "C1", "C2", "C3", "D", "E", "RVAT"]
 HEADER_CODES = ["A", "B", "C1", "C2", "C3", "D", "Rvat", "E", "F", "Ipl1", "Ipl2", "Tl", "Ecm", "Exeeg", "Tot"]
 
 STATE = {"requests": [], "mode": "normal", "rcpt_no": 0, "lock": threading.Lock()}
+ITEMS_FILE = Path("/tmp/mock_vsdc_items.json")  # registered itemCd per tpin, survives restarts
+
+
+def registered_items():
+    return set(json.loads(ITEMS_FILE.read_text())) if ITEMS_FILE.exists() else set()
+
+
+def register_item(tpin, item_cd):
+    items = registered_items()
+    items.add(f"{tpin}:{item_cd}")
+    ITEMS_FILE.write_text(json.dumps(sorted(items)))
+
+
+def unknown_items(tpin, codes):
+    known = registered_items()
+    return [c for c in codes if f"{tpin}:{c}" not in known]
 
 
 def now():
@@ -106,6 +122,9 @@ def save_sales(body):
     if err := require(body, "tpin", "bhfId", "cisInvcNo", "salesDt", "rcptTyCd"):
         return err
     problems = validate_sales(body)
+    missing = unknown_items(body["tpin"], [i.get("itemCd") for i in body.get("itemList") or []])
+    if missing:
+        problems.append(f"item codes not registered with saveItem: {', '.join(map(str, missing))}")
     if problems:
         return fail("910", "; ".join(problems))
     with STATE["lock"]:
@@ -132,6 +151,14 @@ def save_item(body):
     for field in ("iplCatCd", "tlCatCd", "exciseTxCatCd"):
         if body.get(field) is not None and not str(body[field]).isalnum():
             return fail("910", f"{field} {body[field]!r} is not a valid code")
+    register_item(body["tpin"], body["itemCd"])
+    return ok()
+
+
+def known_items_or_fail(body, list_field):
+    missing = unknown_items(body["tpin"], [i.get("itemCd") for i in body.get(list_field) or []])
+    if missing:
+        return fail("910", f"item codes not registered with saveItem: {', '.join(map(str, missing))}")
     return ok()
 
 
@@ -159,8 +186,8 @@ ROUTES = {
     "/trnsPurchase/selectTrnsPurchaseSales": lambda b: require(b, "tpin", "bhfId") or ok(fixture("purchases")),
     "/imports/selectImportItems": lambda b: require(b, "tpin", "bhfId") or ok(fixture("import_items")),
     "/imports/updateImportItems": simple_ok("tpin", "bhfId", "taskCd"),
-    "/stock/saveStockItems": simple_ok("tpin", "bhfId", "sarTyCd"),
-    "/stockMaster/saveStockMaster": simple_ok("tpin", "bhfId"),
+    "/stock/saveStockItems": lambda b: require(b, "tpin", "bhfId", "sarTyCd") or known_items_or_fail(b, "itemList"),
+    "/stockMaster/saveStockMaster": lambda b: require(b, "tpin", "bhfId") or known_items_or_fail(b, "stockItemList"),
 }
 
 

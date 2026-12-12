@@ -52,6 +52,12 @@ def api_date_format(date_input, date_only=False):
 frappe.whitelist()
 
 
+def zra_item_code(item_code):
+    """The code the item was registered with on Smart Invoice (saveItem sends
+    custom_generated_item_code). Transactions must use the same code."""
+    return frappe.get_cached_value("Item", item_code, "custom_generated_item_code") or item_code
+
+
 def get_settings(company):
     return frappe.get_cached_doc("Smart Invoice Settings", company)
 
@@ -197,8 +203,8 @@ def save_item_composition(bom, method=None, branch=None):
         item = {
             "tpin": current_branch.get("tpin"),
             "bhfId": "000",
-            "itemCd": bom.item,
-            "cpstItemCd": bom_item.item_code,
+            "itemCd": zra_item_code(bom.item),
+            "cpstItemCd": zra_item_code(bom_item.item_code),
             "cpstQty": float(bom_item.stock_qty),
         }
         item.update(get_doc_user_data(bom))
@@ -1044,7 +1050,7 @@ def calculate_item_taxes(invoice, data, items, country_code=None):
 
         item_data = {
             "itemSeq": idx,
-            "itemCd": item.item_code,
+            "itemCd": zra_item_code(item.item_code),
             "itemClsCd": item_doc.custom_item_cls_cd or default_item_class_code,
             "itemNm": item.item_code,
             "bcd": None,
@@ -1350,7 +1356,7 @@ def get_item_data(ledger):
     # Initial Item and Stock Data structures
     item_data = {
         "itemSeq": 1,
-        "itemCd": ledger.item_code,
+        "itemCd": zra_item_code(ledger.item_code),
         "itemNm": ledger.item_code,
         "itemClsCd": item_doc.custom_item_cls_cd or default_item_class_code,
         "bcd": None,
@@ -3172,24 +3178,26 @@ from erpnext.stock.utils import get_stock_balance
 
 
 def get_stock_master_data(stock_item_data, ledger):
-    balance = (
-        frappe.get_cached_value(
-            "Bin",
-            {"item_code": ledger.item_code, "warehouse": ledger.warehouse},
-            "actual_qty",
-        )
-        or 0
+    """Remaining quantity (rsdQty) of the item for the company, from the stock ledger.
+
+    Reading the Bin and adding the movement double counted it whenever the sync ran
+    after the voucher had updated the Bin (e.g. sales, synced after the VSDC answers).
+    The ledger sum is right either way, since this entry is already inserted.
+    """
+    balance = flt(
+        frappe.db.sql(
+            """
+            SELECT SUM(actual_qty) FROM `tabStock Ledger Entry`
+            WHERE item_code = %s AND company = %s AND is_cancelled = 0
+            """,
+            (ledger.item_code, ledger.company),
+        )[0][0]
     )
-    operation = "add" if ledger.actual_qty > 0 else "sub"
-    if operation == "add":
-        balance += abs(ledger.actual_qty)
-    else:
-        balance -= abs(ledger.actual_qty)
 
     stock_master_data = {
         "tpin": stock_item_data.get("tpin"),
         "bhfId": stock_item_data.get("bhfId"),
-        "stockItemList": [{"itemCd": ledger.item_code, "rsdQty": balance}],
+        "stockItemList": [{"itemCd": zra_item_code(ledger.item_code), "rsdQty": balance}],
     }
 
     stock_master_data.update(get_doc_user_data(ledger))  # add user info
