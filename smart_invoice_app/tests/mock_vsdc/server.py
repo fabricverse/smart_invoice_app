@@ -28,7 +28,7 @@ TOLERANCE = 0.01  # ZMW. TODO confirm ZRA's rounding tolerance against the sandb
 VAT_CODES = ["A", "B", "C1", "C2", "C3", "D", "E", "RVAT"]
 HEADER_CODES = ["A", "B", "C1", "C2", "C3", "D", "Rvat", "E", "F", "Ipl1", "Ipl2", "Tl", "Ecm", "Exeeg", "Tot"]
 
-STATE = {"requests": [], "mode": "normal", "rcpt_no": 0, "lock": threading.Lock()}
+STATE = {"requests": [], "mode": "normal", "rcpt_no": 0, "imports_done": {}, "lock": threading.Lock()}
 ITEMS_FILE = Path("/tmp/mock_vsdc_items.json")  # registered itemCd per tpin, survives restarts
 
 
@@ -162,6 +162,37 @@ def known_items_or_fail(body, list_field):
     return ok()
 
 
+def select_import_items(body):
+    if err := require(body, "tpin", "bhfId"):
+        return err
+    data = fixture("import_items")
+    # Items already approved or rejected are no longer pending, so ZRA stops returning them.
+    data["itemList"] = [
+        i for i in data["itemList"] if (str(i["taskCd"]), int(i["itemSeq"])) not in STATE["imports_done"]
+    ]
+    return ok(data)
+
+
+def update_import_items(body):
+    if err := require(body, "tpin", "bhfId", "taskCd", "dclDe"):
+        return err
+    rows = body.get("importItemList") or []
+    if not rows:
+        return fail("910", "importItemList is empty")
+    known = {(str(i["taskCd"]), int(i["itemSeq"])) for i in fixture("import_items")["itemList"]}
+    for row in rows:
+        if err := require(row, "itemSeq", "hsCd", "itemClsCd", "itemNm", "imptItemSttsCd"):
+            return err
+        if str(row["imptItemSttsCd"]) not in ("3", "4"):
+            return fail("910", f"imptItemSttsCd must be 3 (approved) or 4 (rejected), got {row['imptItemSttsCd']}")
+        key = (str(body["taskCd"]), int(row["itemSeq"]))
+        if key not in known:
+            return fail("910", f"unknown import item {key}")
+    for row in rows:
+        STATE["imports_done"][(str(body["taskCd"]), int(row["itemSeq"]))] = str(row["imptItemSttsCd"])
+    return ok()
+
+
 def simple_ok(*fields):
     def handler(body):
         if err := require(body, *fields):
@@ -184,8 +215,8 @@ ROUTES = {
     "/trnsSales/saveSales": save_sales,
     "/trnsPurchase/savePurchase": simple_ok("tpin", "bhfId", "spplrTpin", "spplrInvcNo"),
     "/trnsPurchase/selectTrnsPurchaseSales": lambda b: require(b, "tpin", "bhfId") or ok(fixture("purchases")),
-    "/imports/selectImportItems": lambda b: require(b, "tpin", "bhfId") or ok(fixture("import_items")),
-    "/imports/updateImportItems": simple_ok("tpin", "bhfId", "taskCd"),
+    "/imports/selectImportItems": select_import_items,
+    "/imports/updateImportItems": update_import_items,
     "/stock/saveStockItems": lambda b: require(b, "tpin", "bhfId", "sarTyCd") or known_items_or_fail(b, "itemList"),
     "/stockMaster/saveStockMaster": lambda b: require(b, "tpin", "bhfId") or known_items_or_fail(b, "stockItemList"),
 }
@@ -210,6 +241,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/__mock/reset":
             STATE["requests"].clear()
             STATE["rcpt_no"] = 0
+            STATE["imports_done"].clear()
             return self.send_json(200, {"ok": True})
         if url.path == "/__mock/mode":
             STATE["mode"] = parse_qs(url.query).get("set", ["normal"])[0]
