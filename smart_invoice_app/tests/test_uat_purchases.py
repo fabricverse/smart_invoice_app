@@ -18,7 +18,14 @@ class TestUATPurchases(FrappeTestCase):
         """T14A then T15A, using the purchases fixture in the mock VSDC (restricted flow)."""
         from smart_invoice_app.app import get_purchase_invoices
 
-        frappe.db.delete("Purchase Invoice", {"bill_no": "101", "docstatus": 0})
+        # Start clean so the test also passes when re-run on the same site
+        for name in frappe.get_all("Purchase Invoice", filters={"bill_no": "101"}, pluck="name"):
+            doc = frappe.get_doc("Purchase Invoice", name)
+            if doc.docstatus == 1:
+                doc.flags.ignore_links = True
+                doc.cancel()
+            frappe.delete_doc("Purchase Invoice", name, force=True, ignore_permissions=True)
+        frappe.db.commit()
         get_purchase_invoices()
         names = frappe.get_all(
             "Purchase Invoice", filters={"bill_no": "101", "custom_downloaded": 1}, pluck="name"

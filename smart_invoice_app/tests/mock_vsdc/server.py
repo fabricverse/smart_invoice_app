@@ -115,6 +115,10 @@ def validate_sales(body):
         problems.append("credit note without orgInvcNo")
     if body.get("rcptTyCd") == "R" and not body.get("rfdRsnCd"):
         problems.append("credit note without rfdRsnCd")
+    if body.get("rcptTyCd") == "D" and not body.get("orgInvcNo"):
+        problems.append("debit note without orgInvcNo")
+    if body.get("rcptTyCd") == "D" and not body.get("dbtRsnCd"):
+        problems.append("debit note without dbtRsnCd")
     return problems
 
 

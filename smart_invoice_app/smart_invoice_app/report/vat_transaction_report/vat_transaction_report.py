@@ -17,20 +17,20 @@ def get_data(filters):
     if not company:
         frappe.throw("Please pick a company first")
     conditions = ["si.docstatus = 1"]  # Only submitted documents
+    values = {"company": company}
 
     if filters.get("from_date"):
-        conditions.append(f"si.posting_date >= '{filters.get('from_date')}'")
+        conditions.append("si.posting_date >= %(from_date)s")
+        values["from_date"] = filters.get("from_date")
     if filters.get("to_date"):
-        conditions.append(f"si.posting_date <= '{filters.get('to_date')}'")
-
-    if filters.get("company"):
-        conditions.append(f"si.company = '{company}'")
+        conditions.append("si.posting_date <= %(to_date)s")
+        values["to_date"] = filters.get("to_date")
+    conditions.append("si.company = %(company)s")
     if filters.get("customer"):
-        conditions.append(f"si.customer = '{filters.get('customer')}'")
+        conditions.append("si.customer = %(customer)s")
+        values["customer"] = filters.get("customer")
 
-    conditions_sql = " AND ".join(conditions)
-    if conditions_sql:
-        conditions_sql = "WHERE " + conditions_sql
+    conditions_sql = "WHERE " + " AND ".join(conditions)
 
     data = []
     sql_data = frappe.db.sql(
@@ -45,6 +45,7 @@ def get_data(filters):
         {conditions_sql}
         ORDER BY si.posting_date DESC
     """,
+        values,
         as_dict=1,
     )
 

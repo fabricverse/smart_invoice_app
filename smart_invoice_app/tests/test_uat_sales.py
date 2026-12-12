@@ -140,3 +140,44 @@ class TestUATSales(FrappeTestCase):
         request = self.assert_synced(cn)
         self.assertEqual(request["rcptTyCd"], "R")
         self.assertEqual(str(request["orgInvcNo"]), str(si.reload().custom_receipt_no))
+
+    def test_debit_note(self):
+        """T10B: debit note against an issued invoice, with stock adjusted"""
+        item = u.make_item("UAT-STOCK-DN", u.tax_template("Standard Rated(16%)"), is_stock=1)
+        wh = frappe.db.get_value("Warehouse", {"company": u.COMPANY, "is_group": 0}, "name")
+        se = frappe.get_doc(
+            {
+                "doctype": "Stock Entry",
+                "stock_entry_type": "Material Receipt",
+                "company": u.COMPANY,
+                "items": [{"item_code": item, "qty": 20, "t_warehouse": wh, "basic_rate": 50}],
+            }
+        )
+        se.insert()
+        se.submit()
+        si = u.make_sales_invoice([(item, 2, 116)], update_stock=1, set_warehouse=wh)
+        self.assert_synced(si)
+
+        dn = u.make_sales_invoice(
+            [(item, 1, 116)], customer=si.customer, update_stock=1, set_warehouse=wh,
+            is_debit_note=1, return_against=si.name,
+            custom_debit_note_reason=frappe.db.get_value("Code", {"cd_cls": "67", "cd": "01"}, "name"),
+        )
+        request = self.assert_synced(dn)
+        self.assertEqual(request["rcptTyCd"], "D")
+        self.assertEqual(request["dbtRsnCd"], "01")
+        self.assertEqual(str(request["orgInvcNo"]), str(si.reload().custom_receipt_no))
+        self.assertEqual(request["salesSttsCd"], "02")
+        self.assertTrue(dn.reload().custom_smart_invoice_id.startswith("DBN"))
+        qty = frappe.db.get_value(
+            "Stock Ledger Entry", {"voucher_no": dn.name, "is_cancelled": 0}, "sum(actual_qty)"
+        )
+        self.assertEqual(qty, -1, "T10B: stock not adjusted by the debit note")
+
+    def test_debit_note_needs_reason(self):
+        item = u.make_item("UAT-VAT-A", u.tax_template("Standard Rated(16%)"))
+        si = u.make_sales_invoice([(item, 1, 116)])
+        self.assertRaises(
+            frappe.ValidationError, u.make_sales_invoice, [(item, 1, 116)], customer=si.customer,
+            submit=False, is_debit_note=1, return_against=si.name,
+        )

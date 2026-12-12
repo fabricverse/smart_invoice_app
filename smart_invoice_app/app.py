@@ -147,7 +147,7 @@ def make_smart_invoice_id(doc, data):
     """
 
     # doc.is_return will be 1 for Credit Notes, 0 for Sales Invoices
-    prefix = "CRN" if doc.is_return else "INV"
+    prefix = "CRN" if doc.is_return else ("DBN" if doc.get("is_debit_note") else "INV")
 
     # Extract numeric portion of SDC ID (e.g., SDC0020000351 -> 0020000351)
     sdc_full = data.get("sdcId") or ""
@@ -874,6 +874,18 @@ def get_invoice_data(invoice, branch=None):
             if rfd_rsn_cd:
                 rfd_dt = api_date_format(f"{posting_date} {posting_time}")
             cancel_date = get_cancel_date(invoice)
+        elif invoice.get("is_debit_note") and invoice.return_against:
+            # Debit note (T10B): an upward adjustment of an issued tax invoice
+            original_invoice = frappe.get_cached_doc(
+                invoice.doctype, invoice.return_against
+            )
+            rcpt_ty_cd = "D"
+            sales_stts_cd = "02"
+            org_invc_no = original_invoice.custom_receipt_no
+            org_sdc_id = original_invoice.custom_sdc_id
+            rfd_dt = None
+            rfd_rsn_cd = ""
+            cancel_date = None
         else:
             rcpt_ty_cd = "S"
             sales_stts_cd = "02"
@@ -883,6 +895,7 @@ def get_invoice_data(invoice, branch=None):
             rfd_rsn_cd = ""
             cancel_date = None
 
+        is_debit_note = rcpt_ty_cd == "D"
         data = {
             "custTpin": party.tax_id,
             "custNm": party.customer_name,
@@ -895,8 +908,12 @@ def get_invoice_data(invoice, branch=None):
             "saleCtyCd": "1",
             "prchrAcptcYn": "Y",
             "lpoNumber": invoice.po_no if invoice.custom_validate_lpo == 1 else None,
-            "dbtRsnCd": None,
-            "invcAdjustReason": None,
+            "dbtRsnCd": invoice.get("custom_debit_note_reason_code")
+            if is_debit_note
+            else None,
+            "invcAdjustReason": (invoice.get("custom_other_reason") or None)
+            if is_debit_note
+            else None,
         }
 
     else:  # if purchase invoice
@@ -3343,6 +3360,25 @@ def enforce_inclusive_taxes(doc, method=None):
             changed = True
     if changed:
         doc.calculate_taxes_and_totals()
+
+
+def validate_debit_note(doc, method=None):
+    """ZRA debit notes (receipt type D) must name the original tax invoice, as issued by
+    Smart Invoice, and a debit note reason (code class 67)."""
+    if not doc.get("is_debit_note") or get_region(doc.company) != "Zambia":
+        return
+    if not doc.return_against:
+        frappe.throw(_("A debit note must reference the original tax invoice (Return Against)."))
+    if not frappe.db.get_value("Sales Invoice", doc.return_against, "custom_receipt_no"):
+        frappe.throw(
+            _("The original invoice {0} has not been issued on Smart Invoice yet, so it can't be adjusted.").format(
+                doc.return_against
+            )
+        )
+    if not doc.get("custom_debit_note_reason_code") and doc.get("custom_debit_note_reason"):
+        doc.custom_debit_note_reason_code = frappe.db.get_value("Code", doc.custom_debit_note_reason, "cd")
+    if not doc.get("custom_debit_note_reason_code"):
+        frappe.throw(_("Select a Debit Note Reason."))
 
 
 def offline_notice():
