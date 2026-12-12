@@ -19,7 +19,13 @@ from frappe.utils import (
 )
 from pyqrcode import create as qr_create
 
-TESTING = 1
+def testing_mode():
+    """Dev-only switch, off by default. When on, invoices are sent to ZRA with a
+    timestamp as cisInvcNo (avoids 924 duplicates when a dev site is reset) and
+    QR codes are regenerated. Never enable in production: ZRA requires the real,
+    consecutive invoice number. Enable with: bench set-config smart_invoice_testing 1
+    """
+    return bool(frappe.conf.get("smart_invoice_testing"))
 
 
 def api_date_format(date_input, date_only=False):
@@ -79,7 +85,7 @@ def create_qr_code(doc, data):
 
     # Don't create QR Code if it already exists
     # TODO: toggle during testing using constant
-    if doc.invoice_qr_code and TESTING == 0:
+    if doc.invoice_qr_code and not testing_mode():
         return
 
     meta = frappe.get_meta(doc.doctype)
@@ -906,7 +912,7 @@ def get_invoice_data(invoice, branch=None):
             "bhfId": branch.custom_bhf_id,
             "orgSdcId": org_sdc_id,
             "orgInvcNo": org_invc_no,
-            "cisInvcNo": invoice.name if TESTING == 0 else test_invoice_name,
+            "cisInvcNo": test_invoice_name if testing_mode() else invoice.name,
             "rfdDt": rfd_dt,
             "rfdRsnCd": rfd_rsn_cd,
             "totItemCnt": len(invoice.items),
@@ -996,6 +1002,17 @@ def calculate_item_taxes(invoice, data, items, country_code=None):
         price = flt(abs(item.rate), 3)
         amt = flt(abs(item.amount), 3)
 
+        # Item level discount: ZRA wants the undiscounted price and the discount
+        # separately (splyAmt = prc x qty, totAmt = splyAmt - dcAmt).
+        supply_amt, dc_rate, dc_amt = amt, 0.0, 0.0
+        if flt(item.discount_amount) > 0 and flt(item.price_list_rate) > 0:
+            price = flt(abs(item.price_list_rate), 3)
+            supply_amt = flt(price * qty, 3)
+            dc_amt = flt(supply_amt - amt, 3)
+            dc_rate = flt(item.discount_percentage, 3) or (
+                flt(dc_amt / supply_amt * 100, 3) if supply_amt else 0.0
+            )
+
         item_data = {
             "itemSeq": idx,
             "itemCd": item.item_code,
@@ -1007,15 +1024,15 @@ def calculate_item_taxes(invoice, data, items, country_code=None):
             "qtyUnitCd": unit_cd or "U",
             "qty": qty,
             "prc": price,
-            "splyAmt": amt,
-            "dcRt": 0.0,
-            "dcAmt": 0.0,
+            "splyAmt": supply_amt,
+            "dcRt": dc_rate,
+            "dcAmt": dc_amt,
             "isrccCd": None,
             "isrccNm": None,
             "rrp": price,
             "isrcRt": 0.0,
             "isrcAmt": 0.0,
-            "totDcAmt": 0.0,
+            "totDcAmt": dc_amt,
             "totAmt": amt,
             "taxblAmt": 0.0,
             "taxAmt": 0.0,
@@ -1184,6 +1201,17 @@ def calculate_item_taxes(invoice, data, items, country_code=None):
                     "totTaxblAmt": flt(tot_taxbl_amt, 4),
                     "totTaxAmt": flt(tot_tax_amt, 4),
                     "totAmt": flt(inv_tot_amt, 4),
+                }
+            )
+
+            # Add this item to the invoice header totals, as the VAT branch below does.
+            data.update(
+                {
+                    f"taxblAmt{tax_code}": flt(data[f"taxblAmt{tax_code}"] + inv_taxable_amount, 4),
+                    f"taxAmt{tax_code}": flt(data[f"taxAmt{tax_code}"] + inv_tax_amount, 4),
+                    "totTaxblAmt": flt(data["totTaxblAmt"] + tot_taxbl_amt, 4),
+                    "totTaxAmt": flt(data["totTaxAmt"] + tot_tax_amt, 4),
+                    "totAmt": flt(data["totAmt"] + inv_tot_amt, 4),
                 }
             )
         # elif item_doc.custom_industry_tax_type == "Rental Tax": # TODO: implement these tax types
@@ -3518,13 +3546,41 @@ def finish_sync_items(request_doc, initialize=False):
     return True
 
 
+VAT_CATEGORY_CODES = ["A", "B", "C1", "C2", "C3", "D", "E", "RVAT"]
+
+
+def get_item_tax_codes(item):
+    """Returns (vat category code, ZRA code of the item's first tax template).
+
+    The VAT code comes from the template when it is a VAT template, else from the
+    row's Tax Category code. The template code doubles as the levy/excise category.
+    """
+    if not item.taxes:
+        return None, None
+    row = item.taxes[0]
+    template_code = (
+        frappe.get_cached_value("Item Tax Template", row.item_tax_template, "custom_code")
+        if row.item_tax_template
+        else None
+    )
+    template_code = (template_code or "").upper() or None
+    if template_code in VAT_CATEGORY_CODES:
+        return template_code, template_code
+    category_code = (
+        frappe.get_cached_value("Tax Category", row.tax_category, "custom_cd")
+        if row.get("tax_category")
+        else None
+    )
+    return category_code, template_code
+
+
 def prepare_item_data(item):
 
     branch = get_user_branch()
 
     users = {d.name: d for d in frappe.get_all("User", fields=["name", "full_name"])}
 
-    tax_code = item.taxes[0].tax_category if item.taxes else None
+    tax_code, template_code = get_item_tax_codes(item)
     batch = None  # skipping batch for now
     barcode = item.barcodes[0].barcode if item.barcodes else None
     item_type = frappe.get_cached_value(
@@ -3571,13 +3627,13 @@ def prepare_item_data(item):
         "pkgUnitCd": pkg_unit,
         "qtyUnitCd": unit,
         "vatCatCd": tax_code or "B",
-        "iplCatCd": item.custom_ipl_cat_cd
+        "iplCatCd": (item.get("custom_ipl_cat_cd") or template_code)
         if item.custom_industry_tax_type == "Insurance Premium Levy"
         else None,
-        "tlCatCd": item.custom_tl_cat_cd
+        "tlCatCd": (item.get("custom_tl_cat_cd") or template_code)
         if item.custom_industry_tax_type == "Tourism Levy"
         else None,
-        "exciseTxCatCd": item.custom_excise_code
+        "exciseTxCatCd": (item.get("custom_excise_code") or template_code)
         if item.custom_industry_tax_type == "Excise Duty"
         else None,
         "svcChargeYn": "Y"

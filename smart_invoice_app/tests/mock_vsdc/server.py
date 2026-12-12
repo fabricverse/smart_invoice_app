@@ -123,6 +123,18 @@ def save_sales(body):
     })
 
 
+def save_item(body):
+    if err := require(body, "tpin", "bhfId", "itemCd", "itemClsCd", "itemNm", "itemTyCd", "orgnNatCd", "pkgUnitCd", "qtyUnitCd"):
+        return err
+    vat = body.get("vatCatCd")
+    if vat and vat.upper() not in VAT_CODES + ["TOT"]:
+        return fail("910", f"vatCatCd {vat!r} is not a valid tax category code")
+    for field in ("iplCatCd", "tlCatCd", "exciseTxCatCd"):
+        if body.get(field) is not None and not str(body[field]).isalnum():
+            return fail("910", f"{field} {body[field]!r} is not a valid code")
+    return ok()
+
+
 def simple_ok(*fields):
     def handler(body):
         if err := require(body, *fields):
@@ -138,8 +150,8 @@ ROUTES = {
     "/branches/selectBranches": lambda b: require(b, "tpin", "bhfId") or ok(fixture("branches")),
     "/branches/saveBrancheCustomers": simple_ok("tpin", "bhfId", "custTpin", "custNm"),
     "/branches/saveBrancheUser": simple_ok("tpin", "bhfId", "userId", "userNm"),
-    "/items/saveItem": simple_ok("tpin", "bhfId", "itemCd", "itemClsCd", "itemNm", "taxTyCd"),
-    "/items/updateItem": simple_ok("tpin", "bhfId", "itemCd"),
+    "/items/saveItem": save_item,
+    "/items/updateItem": save_item,
     "/items/selectItems": lambda b: require(b, "tpin", "bhfId") or ok({"itemList": []}),
     "/items/saveItemComposition": simple_ok("tpin", "bhfId", "itemCd"),
     "/trnsSales/saveSales": save_sales,
